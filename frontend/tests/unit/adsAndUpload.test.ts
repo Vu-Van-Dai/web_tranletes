@@ -318,7 +318,7 @@ describe('visual footer banner inventory',()=>{
   });
 });
 
-import { planBanners, chooseNetworkUnit, suggestedMultiProviderLayout } from '@/features/ads/placement';
+import { planBanners, chooseNetworkUnit, chooseNetworkDelivery, isPageClickPopunder, suggestedMultiProviderLayout } from '@/features/ads/placement';
 describe('page-wide banner allocation',()=>{
   const tag=(id:string,provider:AdUnit['provider'],slots:AdUnit['slots'],name=id)=>({id,name,provider,slots,format:'banner',enabled:true,scriptApproved:true,html:'<script async src="https://example.com/'+id+'.js"></script>'} as AdUnit);
   it('preserves native in middle and assigns independent providers to other configured slots',()=>{
@@ -353,5 +353,21 @@ describe('page-wide banner allocation',()=>{
     const a=tag('a','adsterra',[]),b=tag('b','hilltopads',[]);
     expect(chooseNetworkUnit([a,b],id=>id==='a'?500:0,0)?.id).toBe('b');
     expect(chooseNetworkUnit([a,b],id=>id==='b'?500:0,0)?.id).toBe('a');
+  });
+});
+
+
+describe('provider-controlled page-click Popunder',()=>{
+  it('prefers due approved official Popunder scripts, without turning Direct URLs into blank-area links',()=>{
+    const direct={id:'direct',name:'OnClick',format:'newtab',provider:'hilltopads',targetUrl:'https://example.com/official'} as AdUnit;
+    const pop={id:'pop',name:'Adsterra Popunder',format:'script',provider:'adsterra',scriptApproved:true,html:'<script data-cfasync="false" src="https://abscloud.org/1/'+ 'a'.repeat(32)+'"></script>'} as AdUnit;
+    const hill={...pop,id:'hill',provider:'hilltopads',name:'HilltopAds Popunder',html:'<script src="https://example.com/official.js"></script>'} as AdUnit;
+    expect(isPageClickPopunder(direct)).toBe(false);
+    expect(isPageClickPopunder({...pop,scriptApproved:false})).toBe(false);
+    expect(isPageClickPopunder(pop)).toBe(true);
+    expect(isPageClickPopunder(hill)).toBe(true);
+    expect(chooseNetworkDelivery([direct,pop],id=>id==='pop'?500:0,0)?.id).toBe('pop');
+    expect(chooseNetworkDelivery([direct,pop,hill],id=>id==='pop'?500:0,0)?.id).toBe('hill');
+    expect(chooseNetworkDelivery([direct],()=>0,0)?.id).toBe('direct');
   });
 });
