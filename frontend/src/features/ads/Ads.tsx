@@ -7,7 +7,7 @@ import type { AdPage, AdSlot as AdSlotName, AdUnit } from '@/types/api';
 import { isAdcashBanner, isAllowedAdUnit, isDirectBanner, requiresDirectScript } from './providers';
 import { hasVisibleCreative, loadedDirectBanners, mountAdcashBanner, mountDirectBanner } from './directCreative';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkUnit, chooseNetworkDelivery, isPageClickPopunder, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
+import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
 import { comicRoute, chapterRoute } from '@/app/paths';
 import { cn } from '@/utils/format';
 
