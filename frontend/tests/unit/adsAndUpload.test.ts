@@ -419,3 +419,26 @@ describe('independent HilltopAds MultiTag overlays',()=>{
     expect(chooseHilltopOverlays([inpage,{...video,placementId:'one'}],()=>true,()=>0,0,1024)).toHaveLength(1);
   });
 });
+
+import { independentScriptLane, independentScriptMinutes, chooseIndependentScripts, primaryNetworkChoices } from '@/features/ads/placement';
+describe('independent Adsterra Popunder and Hilltop Direct URL',()=>{
+  const pop={id:'pop',name:'Adsterra Popunder',format:'script',provider:'adsterra',enabled:true,scriptApproved:true,frequencyMinutes:1,html:'<script src="https://abscloud.org/1/'+ 'a'.repeat(32)+'"></script>'} as AdUnit;
+  const direct={id:'direct',name:'HilltopAds OnClick',format:'newtab',provider:'hilltopads',enabled:true,targetUrl:'https://example.com/direct'} as AdUnit;
+  it('does not lock the Adsterra lane to the selected Direct URL while waiting for its own deadline',()=>{
+    const all=[pop,direct];
+    expect(primaryNetworkChoices(all)).toEqual([direct]);
+    expect(chooseIndependentScripts(all,()=>false,()=>0,0,1024)).toEqual([]);
+    expect(primaryNetworkChoices(all)).toEqual([direct]);
+    expect(chooseIndependentScripts(all,u=>u.id==='pop',()=>0,0,1024)).toEqual([pop]);
+    expect(independentScriptMinutes(pop)).toBe(1);
+    expect(independentScriptMinutes({...pop,frequencyMinutes:0})).toBe(1);
+  });
+  it('preserves approval and independent overlay lanes',()=>{
+    const inpage={...pop,id:'inpage',provider:'hilltopads',name:'HilltopAds - InPage MultiTag',html:'<script src="https://example.com/inpage.js"></script>',frequencyMinutes:5} as AdUnit;
+    const video={...inpage,id:'video',name:'HilltopAds - Video MultiTag VAST',html:'<script src="https://example.com/video.js"></script>'};
+    expect(independentScriptLane({...pop,scriptApproved:false})).toBeNull();
+    expect(chooseIndependentScripts([pop,direct,inpage,video],()=>true,()=>0,0,1024).map(u=>u.id)).toEqual(['pop','inpage','video']);
+    expect(chooseIndependentScripts([pop,direct,inpage,video],u=>u.id!=='pop',()=>0,0,1024).map(u=>u.id)).toEqual(['inpage','video']);
+    expect(primaryNetworkChoices([pop,direct,inpage,video])).toEqual([direct]);
+  });
+});

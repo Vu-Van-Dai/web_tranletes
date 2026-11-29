@@ -281,6 +281,26 @@ export function chooseHilltopOverlays(units:AdUnit[],due:(u:AdUnit)=>boolean,las
   }
   return selected;
 }
+export type IndependentScriptLane = HilltopOverlayLane | 'adsterra-popunder';
+export function independentScriptLane(u:AdUnit):IndependentScriptLane|null {
+  if(u.enabled&&isAdsterraPagePopunder(u))return 'adsterra-popunder';
+  return hilltopOverlayLane(u);
+}
+export function independentScriptMinutes(u:AdUnit):number {
+  return independentScriptLane(u)==='adsterra-popunder'?Math.max(1,u.frequencyMinutes??30):u.frequencyMinutes??0;
+}
+export function chooseIndependentScripts(units:AdUnit[],due:(u:AdUnit)=>boolean,last:(id:string)=>number,seed:number,viewport:number):AdUnit[] {
+  const eligible=units.filter(u=>independentScriptLane(u)!==null&&due(u)&&!(u.device==='mobile'&&viewport>=768)&&!(u.device==='desktop'&&viewport<768));
+  const adsterra=chooseNetworkUnit(eligible.filter(u=>independentScriptLane(u)==='adsterra-popunder'),last,seed);
+  const overlays=chooseHilltopOverlays(eligible.filter(u=>!adsterra||u.id!==adsterra.id&&u.html!==adsterra.html),due,last,seed,viewport);
+  return adsterra?[adsterra,...overlays]:overlays;
+}
+// Reserve the primary channel for a navigation Direct URL when Adsterra
+// Popunder is configured, regardless of that script's current cooldown.
+export function primaryNetworkChoices(units:AdUnit[]):AdUnit[] {
+  const adsterra=units.some(u=>independentScriptLane(u)==='adsterra-popunder');
+  return units.filter(u=>!independentScriptLane(u)&&(eligibleOnClickLink(u)||(!adsterra&&u.format==='script')));
+}
 export function chooseNetworkDelivery(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
   units=units.filter(u=>!hilltopOverlayLane(u));
   const adsterra=units.filter(isAdsterraPagePopunder);
