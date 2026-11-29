@@ -38,3 +38,6 @@ The supplemental scheduler also checks the next eligibility deadline for an unmo
 
 ## Independent Adsterra Popunder (PR 24)
 Adsterra is now a separate script lane with its own per-zone injection interval (minimum one minute), not the shared legacy network deadline or Direct URL cooldown. If its interval expires while a visible document is still open and no tag has been mounted, the scheduler may mount the eligible official tag once. HilltopAds Direct URL remains a real content-click handler with its own 30-second attempted-open cap. Neither consumes the other's counter. No repeated injection of an already-mounted tag, no synthetic clicks, no popup-blocker bypass, no guarantee of provider delivery or paid impressions. InPage/Video unchanged; banner placement unchanged. Other primary scripts remain alternatives when Adsterra is not configured. Frontend only.
+
+## Footer UI cleanup
+Removed the footer/reader per-session “Tắt mở tab” notice and site-specific toggle, including its legacy sessionStorage gate. Public privacy information now explicitly describes new-tab ads and browser popup blocking. Existing admin/provider switches, guest/age/page eligibility, independent lane intervals, genuine-click checks, and browser popup blocking remain unchanged. No vendor script modifications or backend changes.
