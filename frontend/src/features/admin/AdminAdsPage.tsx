@@ -360,7 +360,7 @@ function AdEditor({ unit, providerSettings, onCancel, onSave }: { unit: AdUnit; 
         {u.format !== 'banner' && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Hiện sau (giây)">{(id) => <Input id={id} type="number" min={0} max={300} value={u.delaySeconds ?? 0} onChange={(e) => set({ delaySeconds: Number(e.target.value) })} />}</Field>
-            <Field label="Tần suất tối đa (phút)" hint="0 = mỗi lần mở trang. OnClick Direct URL dùng giới hạn chung 30 giây, không dùng trường này để điều khiển click điều hướng. Mã mạng có thời gian chờ tối thiểu 1 phút; nhà cung cấp kiểm soát popup thực tế.">
+            <Field label="Tần suất tối đa (phút)" hint="0 = mỗi lần mở trang. OnClick Direct URL dùng giới hạn chung 30 giây, không dùng trường này để điều khiển click điều hướng. InPage/Video MultiTag dùng thời gian chờ riêng của Zone; các mã mạng chính có tối thiểu 1 phút. Nhà cung cấp kiểm soát số lần hiển thị thực tế.">
               {(id) => <Input id={id} type="number" min={0} max={10080} value={u.frequencyMinutes ?? 0} onChange={(e) => set({ frequencyMinutes: Number(e.target.value) })} />}
             </Field>
           </div>
