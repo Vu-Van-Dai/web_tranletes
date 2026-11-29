@@ -367,7 +367,7 @@ describe('provider-controlled page-click Popunder',()=>{
     expect(isPageClickPopunder(pop)).toBe(true);
     expect(isPageClickPopunder(hill)).toBe(true);
     expect(chooseNetworkDelivery([direct,pop],id=>id==='pop'?500:0,0)?.id).toBe('pop');
-    expect(chooseNetworkDelivery([direct,pop,hill],id=>id==='pop'?500:0,0)?.id).toBe('hill');
+    expect(chooseNetworkDelivery([direct,pop,hill],id=>id==='pop'?500:0,0)?.id).toBe('pop');
     expect(chooseNetworkDelivery([direct],()=>0,0)?.id).toBe('direct');
   });
 });
@@ -375,12 +375,15 @@ describe('provider-controlled page-click Popunder',()=>{
 
 import { isVerifiedBackgroundPopunder, contentDirectForDelivery } from '@/features/ads/placement';
 describe('provider-confirmed background scope',()=>{
-  it('only permits coexistence for explicitly scoped approved Adsterra Popunder',()=>{
+  it('permits approved Adsterra Popunder with HilltopAds navigation, with or without verified background scope',()=>{
     const pop={id:'pop',name:'Adsterra Popunder',format:'script',provider:'adsterra',scriptApproved:true,html:'<script src="https://abscloud.org/1/'+ 'a'.repeat(32)+'"></script>'} as AdUnit;
     const direct={id:'content',name:'HilltopAds OnClick',format:'newtab',provider:'hilltopads',targetUrl:'https://example.com/official'} as AdUnit;
     const scoped={...pop,trigger:'background' as const};
     expect(isVerifiedBackgroundPopunder(pop)).toBe(false);
-    expect(contentDirectForDelivery(pop,[direct],()=>0,0)).toBeUndefined();
+    expect(contentDirectForDelivery(pop,[direct],()=>0,0)?.id).toBe('content');
+    expect(contentDirectForDelivery({...pop,scriptApproved:false},[direct],()=>0,0)).toBeUndefined();
+    expect(contentDirectForDelivery({...pop,provider:'hilltopads'},[direct],()=>0,0)).toBeUndefined();
+    expect(contentDirectForDelivery({...pop,name:'Social Bar',html:'<script src="https://bauval.org/14/'+ 'a'.repeat(32)+'"></script>'},[direct],()=>0,0)).toBeUndefined();
     expect(isVerifiedBackgroundPopunder({...scoped,scriptApproved:false})).toBe(false);
     expect(isVerifiedBackgroundPopunder({...scoped,provider:'hilltopads'})).toBe(false);
     expect(isVerifiedBackgroundPopunder(scoped)).toBe(true);
