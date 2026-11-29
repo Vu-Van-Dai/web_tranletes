@@ -168,7 +168,10 @@ export function suggestedAdsterraLayout(u:AdUnit):AdUnit{
   return u;
 }
 
-export const ONCLICK_MINUTES=2;
+// Runtime cooldown for provider-supported Direct URL navigation clicks.
+// Persisted frequencyMinutes remains an integer for other ad formats.
+export const ONCLICK_SECONDS=30;
+export function onClickDeadlineFrom(last:number):number {return last+ONCLICK_SECONDS*1000;}
 /** Draft only: retain tags and approvals, assign distinct banner placements. */
 export function suggestedHilltopLayout(u:AdUnit):AdUnit {
   const kind=adKind(u);
@@ -180,7 +183,7 @@ export function suggestedHilltopLayout(u:AdUnit):AdUnit {
     return {...u,slots,enabled:slots.length>0&&u.enabled};
   }
   if(u.provider!=='hilltopads')return u;
-  if(eligibleOnClickLink(u))return {...u,pages:[...PUBLIC_AD_PAGES],delaySeconds:0,frequencyMinutes:ONCLICK_MINUTES,trigger:'content'};
+  if(eligibleOnClickLink(u))return {...u,pages:[...PUBLIC_AD_PAGES],delaySeconds:0,frequencyMinutes:u.frequencyMinutes??2,trigger:'content'};
   if(u.format==='banner'){
     const d=dimensions(u);
     if(u.placementId==='7669125'||/300\s*[x×]\s*250|banner desktop/i.test(u.name)||d?.width===300&&d.height===250)return {...u,slots:['site_top'],device:'desktop',width:300,height:250};
