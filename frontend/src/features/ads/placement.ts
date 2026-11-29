@@ -246,6 +246,17 @@ export function isPageClickPopunder(u:AdUnit):boolean {
     ((u.provider==='adsterra'&&adsterraScriptPosition(u)==='head'&&adKind(u)==='popunder')||
      (u.provider==='hilltopads'&&adKind(u)==='popunder'));
 }
+// Only an official, provider-configured tag may use this scope. A selector marker
+// is not a sandbox and cannot constrain an unmodified global vendor listener.
+export function isVerifiedBackgroundPopunder(u:AdUnit):boolean {
+  return u.trigger==='background'&&u.provider==='adsterra'&&isPageClickPopunder(u);
+}
+export function contentDirectForDelivery(delivery:AdUnit|undefined, units:AdUnit[], last:(id:string)=>number,seed:number):AdUnit|undefined {
+  if(!delivery)return undefined;
+  if(eligibleOnClickLink(delivery))return delivery;
+  if(!isVerifiedBackgroundPopunder(delivery))return undefined;
+  return chooseNetworkUnit(units.filter(u=>u.provider==='hilltopads'&&eligibleOnClickLink(u)),last,seed);
+}
 export function chooseNetworkDelivery(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
   const pageClick=units.filter(isPageClickPopunder);
   return chooseNetworkUnit(pageClick.length?pageClick:units,last,seed);
