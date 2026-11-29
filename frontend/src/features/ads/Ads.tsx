@@ -7,7 +7,7 @@ import type { AdPage, AdSlot as AdSlotName, AdUnit } from '@/types/api';
 import { isAdcashBanner, isAllowedAdUnit, isDirectBanner, requiresDirectScript } from './providers';
 import { hasVisibleCreative, loadedDirectBanners, mountAdcashBanner, mountDirectBanner } from './directCreative';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkUnit, eligibleOnClickLink, isPublicContentClick, ONCLICK_MINUTES } from './placement';
+import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkUnit, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
 import { comicRoute, chapterRoute } from '@/app/paths';
 import { cn } from '@/utils/format';
 
@@ -155,7 +155,7 @@ function SponsoredLink({unit, href, label}: {unit: AdUnit; href: string; label: 
   const open = () => {
     if (!networkDue() || !onClickDue()) { setAvailableAt(sponsoredDeadline()); return; }
     const alternatives = status === 'anonymous' ? units.filter(eligibleOnClickLink) : [];
-    const smartlink = {...unit, frequencyMinutes: ONCLICK_MINUTES};
+    const smartlink = {...unit, frequencyMinutes: ONCLICK_SECONDS / 60};
     const due = [smartlink, ...alternatives].filter(u => isDue(u, pathname));
     const candidate = due.sort((a,b) => lastSeen(a.id) - lastSeen(b.id))[0];
     if (!candidate) return;
@@ -346,7 +346,7 @@ function injectScriptUnit(unit: AdUnit):boolean {
 const NETWORK_UNTIL='rn_ad_network_until';
 const ONCLICK_LAST='rn_ad_onclick_last_v2';
 let lastOnClick=0;
-function onClickDeadline(){try{return Math.max(lastOnClick,Number(localStorage.getItem(ONCLICK_LAST))||0)+ONCLICK_MINUTES*60_000;}catch{return lastOnClick+ONCLICK_MINUTES*60_000;}}
+function onClickDeadline(){try{return onClickDeadlineFrom(Math.max(lastOnClick,Number(localStorage.getItem(ONCLICK_LAST))||0));}catch{return onClickDeadlineFrom(lastOnClick);}}
 function onClickDue(){return Date.now()>=onClickDeadline();}
 function markOnClick(){lastOnClick=Date.now();try{localStorage.setItem(ONCLICK_LAST,String(lastOnClick));}catch{/* optional */}}
 let networkUntil=0;
@@ -453,7 +453,7 @@ export function AdsRuntime() {
   },[pathname,onClickAvailable,onClickOff,directConfigured,delivery]);
 
   return <>
-    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 2 phút).{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
+    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
     {popup && popup.path === pathname && units.some(u => u.id === popup.unit.id) && <AdPopup unit={popup.unit} onClose={() => setPopup(null)} />}
   </>;
 }
