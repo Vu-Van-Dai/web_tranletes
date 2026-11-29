@@ -320,6 +320,24 @@ public class RateLimitTests(RateLimitedApiFactory factory) : IClassFixture<RateL
 public class AdsProviderTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
     [Fact]
+    public async Task Background_script_scope_requires_approved_Adsterra_and_round_trips()
+    {
+        var s = new Scenario(factory);
+        var admin = await s.AdminAsync();
+        var anon = s.Anonymous();
+        object Config(string provider, bool approved) => new
+        {
+            enabled = true, allowDirectScripts = true,
+            providerEnabled = new Dictionary<string, bool> { [provider] = true },
+            units = new[] { new { id = "background-pop", name = "Popunder", enabled = true, format = "script", provider, html = "<script src=\"https://example.com/ad.js\"></script>", scriptApproved = approved, trigger = "background" } }
+        };
+        Assert.Equal("validation_failed", await admin.ProblemAsync(HttpMethod.Put, "/api/admin/ads", Config("hilltopads", true), HttpStatusCode.BadRequest));
+        Assert.Equal("validation_failed", await admin.ProblemAsync(HttpMethod.Put, "/api/admin/ads", Config("adsterra", false), HttpStatusCode.BadRequest));
+        await admin.PutAsync("/api/admin/ads", Config("adsterra", true));
+        Assert.Equal("background", (await anon.GetAsync("/api/site")).GetProperty("ads").GetProperty("units")[0].Str("trigger"));
+    }
+
+    [Fact]
     public async Task Adcash_display_requires_a_numeric_zone_and_both_approval_switches()
     {
         var s = new Scenario(factory);

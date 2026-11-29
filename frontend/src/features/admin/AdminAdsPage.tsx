@@ -210,6 +210,7 @@ function AdEditor({ unit, providerSettings, onCancel, onSave }: { unit: AdUnit; 
     const clean: AdUnit = {
       ...u,
       name: u.name.trim(),
+      trigger: u.format==='newtab'?(u.trigger==='background'?'content':u.trigger):u.format==='script'&&u.provider==='adsterra'&&u.scriptApproved&&adsterraScriptPosition(u)==='head'&&u.trigger==='background'?'background':null,
       scriptApproved: adcashBanner ? u.scriptApproved === true : (u.format === 'script' || (u.format === 'banner' && creative === 'html')) && u.scriptApproved === true,
       imageUrl: !adcashBanner && hasCreative && creative === 'image' ? u.imageUrl : null,
       html: !adcashBanner && ((hasCreative && creative === 'html') || u.format === 'script') ? u.html : null,
@@ -226,7 +227,7 @@ function AdEditor({ unit, providerSettings, onCancel, onSave }: { unit: AdUnit; 
           <Field label="Tên (chỉ quản trị thấy)" required>{(id) => <Input id={id} value={u.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} data-testid="ad-name" />}</Field>
           <Field label="Loại quảng cáo">
             {(id) => (
-              <Select id={id} value={u.format} onChange={(e) => set({ format: e.target.value as AdFormat, scriptApproved: false })} data-testid="ad-format">
+              <Select id={id} value={u.format} onChange={(e) => set({ format: e.target.value as AdFormat, scriptApproved: false, trigger: null })} data-testid="ad-format">
                 {Object.entries(formatLabel).filter(([v])=>u.provider!=='adcash'||v==='banner').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </Select>
             )}
@@ -234,13 +235,16 @@ function AdEditor({ unit, providerSettings, onCancel, onSave }: { unit: AdUnit; 
         </div>
         {providerSettings && <Field label="Nhà cung cấp">{(id) => <Select id={id} value={providerOf(u)} onChange={e => {
           const provider=e.target.value as AdProvider;
-          set({provider,format:provider==='adcash'?'banner':u.format,scriptApproved:false,
+          set({provider,format:provider==='adcash'?'banner':u.format,scriptApproved:false,trigger:null,
             placementId:provider==='adcash'&&/^\d{1,20}$/.test(u.placementId??'')?u.placementId:null,
             width:provider==='adcash'?300:u.width,height:provider==='adcash'?250:u.height,
             slots:provider==='adcash'?['reader_bottom']:u.slots});
         }}>{Object.entries(providerLabels).filter(([p]) => p !== 'adsense').map(([p,label]) => <option key={p} value={p}>{label}</option>)}</Select>}</Field>}
         <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">{adcashBanner ? 'Adcash Display: hệ thống tự nạp thư viện chính thức một lần và gọi Zone ID vào container riêng. Chỉ hỗ trợ Display Banner; không dán HTML/JS thủ công.' : formatHint[u.format]}</p>
-        {providerSettings && u.format === 'script' && <Checkbox label="Đã kiểm tra mã, nguồn cung cấp và danh mục quảng cáo hợp pháp" description="Mã chạy với quyền của trang web; chỉ bật sau khi đã xác minh nguồn. Thay đổi mã sẽ hủy phê duyệt." checked={u.scriptApproved === true} onChange={e => set({scriptApproved:e.target.checked})} />}
+        {providerSettings && u.format === 'script' && <Checkbox label="Đã kiểm tra mã, nguồn cung cấp và danh mục quảng cáo hợp pháp" description="Mã chạy với quyền của trang web; chỉ bật sau khi đã xác minh nguồn. Thay đổi mã sẽ hủy phê duyệt." checked={u.scriptApproved === true} onChange={e => set({scriptApproved:e.target.checked,...(!e.target.checked?{trigger:null}:{})})} />}
+        {providerSettings && u.provider==='adsterra' && u.format==='script' && adsterraScriptPosition(u)==='head' && u.scriptApproved && (
+          <Checkbox label="Adsterra đã xác nhận chỉ kích hoạt ở vùng nền (tag riêng)" description="Chỉ bật khi nhà cung cấp xác nhận tag giới hạn đúng event.target.matches('[data-rn-ad-background]'), không bắt click phần tử con, không chuyển hướng tab gốc và tương thích với HilltopAds Direct URL. Đây không phải bộ lọc script của Rồng Nhỏ; không dùng với tag Popunder toàn trang mặc định." checked={u.trigger==='background'} onChange={e=>set({trigger:e.target.checked?'background':null})} />
+        )}
         {adcashBanner && <section className="space-y-3 rounded-xl border border-line p-3">
           <Field label="Adcash Display Zone ID" required hint="Nhập ID số từ Adcash → Zones → My Zones, ví dụ 12501966. Không nhập mã Autotag.">
             {id => <Input id={id} type="text" maxLength={20} placeholder="12501966" value={u.placementId??''} onChange={e=>set({placementId:e.target.value.trim()||null})} data-testid="adcash-zone-id"/>}
@@ -305,7 +309,7 @@ function AdEditor({ unit, providerSettings, onCancel, onSave }: { unit: AdUnit; 
         {u.format==='script'&&u.provider==='adsterra'&&adsterraScriptPosition(u)&&<p className="rounded-xl bg-surface-2 p-3 text-sm text-muted">{adsterraScriptPosition(u)==='head'?'Popunder: nạp script cuối head.':'Social Bar: nạp script cuối body.'} Mã được nạp động sau khi kiểm tra quyền và điều kiện hiển thị.</p>}
         {u.format === 'script' && (
           <Field label="Mã của mạng quảng cáo" required hint="Dán nguyên văn, kể cả thẻ <script>.">
-            {(id) => <Textarea id={id} rows={6} className="font-mono text-xs" value={u.html ?? ''} onChange={(e) => set({ html: e.target.value || null, scriptApproved: false })} data-testid="ad-script" />}
+            {(id) => <Textarea id={id} rows={6} className="font-mono text-xs" value={u.html ?? ''} onChange={(e) => set({ html: e.target.value || null, scriptApproved: false, trigger: null })} data-testid="ad-script" />}
           </Field>
         )}
 

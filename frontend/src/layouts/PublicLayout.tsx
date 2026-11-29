@@ -170,7 +170,7 @@ export function PublicLayout() {
         )}
       </header>
 
-      <main className="flex-1 pb-20 md:pb-0">
+      <main data-rn-ad-background="" className="flex-1 pb-20 md:pb-0">
         <AdSlot slot="site_top" className="container-page mt-4" />
         <Outlet />
         <AdSlot slot="site_bottom" className="container-page mt-10" />

@@ -371,3 +371,20 @@ describe('provider-controlled page-click Popunder',()=>{
     expect(chooseNetworkDelivery([direct],()=>0,0)?.id).toBe('direct');
   });
 });
+
+
+import { isVerifiedBackgroundPopunder, contentDirectForDelivery } from '@/features/ads/placement';
+describe('provider-confirmed background scope',()=>{
+  it('only permits coexistence for explicitly scoped approved Adsterra Popunder',()=>{
+    const pop={id:'pop',name:'Adsterra Popunder',format:'script',provider:'adsterra',scriptApproved:true,html:'<script src="https://abscloud.org/1/'+ 'a'.repeat(32)+'"></script>'} as AdUnit;
+    const direct={id:'content',name:'HilltopAds OnClick',format:'newtab',provider:'hilltopads',targetUrl:'https://example.com/official'} as AdUnit;
+    const scoped={...pop,trigger:'background' as const};
+    expect(isVerifiedBackgroundPopunder(pop)).toBe(false);
+    expect(contentDirectForDelivery(pop,[direct],()=>0,0)).toBeUndefined();
+    expect(isVerifiedBackgroundPopunder({...scoped,scriptApproved:false})).toBe(false);
+    expect(isVerifiedBackgroundPopunder({...scoped,provider:'hilltopads'})).toBe(false);
+    expect(isVerifiedBackgroundPopunder(scoped)).toBe(true);
+    expect(contentDirectForDelivery(scoped,[direct],()=>0,0)?.id).toBe('content');
+    expect(contentDirectForDelivery(direct,[direct],()=>0,0)?.id).toBe('content');
+  });
+});

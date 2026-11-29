@@ -290,7 +290,7 @@ function Reader({ data, onStale }: { data: ReaderData; onStale: () => void }) {
       </header>
 
       {/* Content */}
-      <main className="pb-24 pt-14">
+      <main data-rn-ad-background="" className="pb-24 pt-14">
         <AdSlot slot="reader_top" className="mx-auto my-3 max-w-[900px]" />
         {error ? (
           <div className="mx-auto max-w-xl p-6">

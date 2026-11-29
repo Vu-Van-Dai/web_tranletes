@@ -226,6 +226,8 @@ public sealed partial class AdsService(IAppDbContext db, IMediaService media, IP
                     break;
                 case "script":
                     v.Must(hasHtml, f + ".html", "Hãy dán mã quảng cáo của mạng quảng cáo.");
+                    v.Must(u.Trigger != "background" || (provider == "adsterra" && u.ScriptApproved),
+                        f + ".trigger", "Chỉ dùng phạm vi vùng nền với mã Adsterra đã xác minh và phê duyệt.");
                     break;
             }
 
@@ -251,7 +253,7 @@ public sealed partial class AdsService(IAppDbContext db, IMediaService media, IP
                 format == "popup" && u.CloseMode == "countdown" ? u.CountdownSeconds : null,
                 u.DelaySeconds,
                 u.FrequencyMinutes,
-                format == "newtab" ? u.Trigger ?? "any" : null,
+                format == "newtab" ? u.Trigger ?? "any" : format == "script" && provider == "adsterra" && u.ScriptApproved && u.Trigger == "background" ? "background" : null,
                 provider, u.ScriptApproved && (format == "script" ||
                     (format == "banner" && ((hasHtml && !hasImage) || (isAdcash && validAdcashZone)))),
                 u.Device, u.Width, u.Height, u.Weight, Clean(u.PlacementId)));
