@@ -270,7 +270,7 @@ describe('HilltopAds MultiTag bootstrap compatibility',()=>{
   });
 });
 
-import { suggestedHilltopLayout, ONCLICK_MINUTES } from '@/features/ads/placement';
+import { suggestedHilltopLayout, ONCLICK_SECONDS, onClickDeadlineFrom } from '@/features/ads/placement';
 describe('HilltopAds home layout preset',()=>{
   it('uses independent top banners and the middle native banner, without approving anything',()=>{
     const h={provider:'hilltopads',format:'banner',name:'RongNho - Banner Desktop',placementId:'7669125',enabled:false,scriptApproved:false} as AdUnit;
@@ -279,9 +279,10 @@ describe('HilltopAds home layout preset',()=>{
     expect(suggestedHilltopLayout({...h,provider:'adsterra',name:'Native Banner'}).slots).toContain('home_middle');
     expect(suggestedHilltopLayout({...h,provider:'adsterra',name:'Smartlink',enabled:true}).enabled).toBe(false);
     expect(suggestedHilltopLayout({...h,provider:'adsterra',format:'script',name:'Popunder',enabled:true}).enabled).toBe(false);
-    expect(suggestedHilltopLayout({...h,format:'newtab',targetUrl:'https://example.com/official',name:'OnClick'}).frequencyMinutes).toBe(ONCLICK_MINUTES);
+    expect(suggestedHilltopLayout({...h,format:'newtab',targetUrl:'https://example.com/official',name:'OnClick'}).frequencyMinutes).toBe(h.frequencyMinutes??2);
     expect(suggestedHilltopLayout({...h,provider:'adsterra',name:'Banner 728x90',slots:['site_top'],enabled:true}).enabled).toBe(false);
-    expect(ONCLICK_MINUTES).toBe(2);
+    expect(ONCLICK_SECONDS).toBe(30);
+    expect(onClickDeadlineFrom(1000)).toBe(31000);
   });
 });
 
