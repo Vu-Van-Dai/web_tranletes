@@ -88,6 +88,7 @@ export function PrivacyPage() {
       <Section title="4. Quảng cáo và dịch vụ bên thứ ba">
         <p>Website có tích hợp mã Google AdSense và có thể sử dụng dịch vụ phân phối nội dung, bảo mật/chống bot hoặc mạng quảng cáo khác tùy cấu hình. Khi các dịch vụ này hoạt động, đối tác có thể xử lý cookie, địa chỉ IP và dữ liệu thiết bị theo chính sách của họ.</p>
         <p>Google có thể sử dụng cookie hoặc công nghệ tương tự để phân phối và đo lường quảng cáo. Bạn có thể xem thông tin tại <a className="link" href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">cách Google sử dụng dữ liệu từ các trang đối tác</a> và quản lý tùy chọn quảng cáo tại <a className="link" href="https://myadcenter.google.com/" target="_blank" rel="noopener noreferrer">Trung tâm quảng cáo của Google</a>.</p>
+        <p>Website có thể hiển thị quảng cáo banner, thông báo nổi, video và quảng cáo mở tab mới khi người dùng tương tác hoặc điều hướng. Tần suất phụ thuộc vào cấu hình và nhà cung cấp; trình duyệt có thể chặn cửa sổ bật lên.</p>
         <p>Chính sách của các đơn vị bên thứ ba được áp dụng riêng. Việc website có tích hợp mã quảng cáo không có nghĩa quảng cáo luôn được hiển thị.</p>
       </Section>
       <Section title="5. Bảo mật, lưu giữ và chia sẻ">
