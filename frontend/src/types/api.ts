@@ -205,8 +205,8 @@ export interface AdUnit {
   countdownSeconds: number | null;
   delaySeconds: number | null;
   frequencyMinutes: number | null;
-  /** New-tab ads: "any" = next click anywhere, "content" = clicks on stories, chapters and action buttons. */
-  trigger?: 'any' | 'content' | null;
+  /** Direct URL remains content-only. Background is an explicit provider-confirmed Adsterra script scope, not a local event filter. */
+  trigger?: 'any' | 'content' | 'background' | null;
 }
 
 export interface AdsConfig {
