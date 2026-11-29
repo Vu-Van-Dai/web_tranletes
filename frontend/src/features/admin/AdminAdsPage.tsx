@@ -8,7 +8,7 @@ import { ApiError } from '@/services/http';
 import type { AdFormat, AdPage, AdSlot, AdUnit, AdsConfig, AdProvider, AdProviderReport } from '@/types/api';
 
 import { providerLabels, providerOf } from '@/features/ads/providers';
-import { dimensions, readDiagnostics, suggestedAdsterraLayout, adKind, suggestedPopunderTest, diagnosticLabel, adsterraScriptPosition, eligibleOnClickLink, isKnownAdsterraTag, suggestedHilltopLayout, suggestedMultiProviderLayout } from '@/features/ads/placement';
+import { dimensions, readDiagnostics, suggestedAdsterraLayout, adKind, suggestedPopunderTest, diagnosticLabel, adsterraScriptPosition, eligibleOnClickLink, isKnownAdsterraTag, suggestedHilltopLayout, suggestedMultiProviderLayout, ONCLICK_SECONDS } from '@/features/ads/placement';
 import { directTagKind } from '@/features/ads/directCreative';
 
 const formatLabel: Record<AdFormat, string> = {
@@ -356,9 +356,16 @@ function AdEditor({ unit, providerSettings, onCancel, onSave }: { unit: AdUnit; 
         {u.format !== 'banner' && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Hiện sau (giây)">{(id) => <Input id={id} type="number" min={0} max={300} value={u.delaySeconds ?? 0} onChange={(e) => set({ delaySeconds: Number(e.target.value) })} />}</Field>
-            <Field label="Tần suất tối đa (phút)" hint="0 = mỗi lần mở trang. OnClick Direct URL dùng giới hạn chung 30 giây, không dùng trường này để điều khiển click điều hướng. Mã mạng có thời gian chờ tối thiểu 1 phút; nhà cung cấp kiểm soát popup thực tế.">
-              {(id) => <Input id={id} type="number" min={0} max={10080} value={u.frequencyMinutes ?? 0} onChange={(e) => set({ frequencyMinutes: Number(e.target.value) })} />}
-            </Field>
+            {eligibleOnClickLink(u) ? (
+              <div className="rounded-xl bg-surface-2 p-3 text-sm">
+                <p className="font-medium">Khoảng cách tối thiểu giữa hai lần mở tab: {ONCLICK_SECONDS} giây</p>
+                <p className="mt-1 text-muted">Giới hạn dùng chung cho OnClick Direct URL. Không bảo đảm quảng cáo được phân phối hoặc tính tiền mỗi lần mở.</p>
+              </div>
+            ) : (
+              <Field label="Khoảng cách tối thiểu (phút)" hint={u.format === 'script' ? 'Mã mạng: tối thiểu 1 phút giữa các lần nạp mã; tần suất quảng cáo thực tế do nhà cung cấp kiểm soát.' : '0 = mỗi lần mở trang. Đây là khoảng cách giữa các lần hiển thị, không phải thời lượng xem.'}>
+                {(id) => <Input id={id} type="number" min={0} max={10080} value={u.frequencyMinutes ?? 0} onChange={(e) => set({ frequencyMinutes: Number(e.target.value) })} />}
+              </Field>
+            )}
           </div>
         )}
         <Checkbox label="Bật quảng cáo này" checked={u.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
