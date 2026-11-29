@@ -7,7 +7,7 @@ import type { AdPage, AdSlot as AdSlotName, AdUnit } from '@/types/api';
 import { isAdcashBanner, isAllowedAdUnit, isDirectBanner, requiresDirectScript } from './providers';
 import { hasVisibleCreative, loadedDirectBanners, mountAdcashBanner, mountDirectBanner } from './directCreative';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, isVerifiedBackgroundPopunder, isAdsterraPagePopunder, contentDirectForDelivery, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
+import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, isVerifiedBackgroundPopunder, isAdsterraPagePopunder, hilltopOverlayLane, chooseHilltopOverlays, contentDirectForDelivery, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
 import { comicRoute, chapterRoute } from '@/app/paths';
 import { cn } from '@/utils/format';
 
@@ -290,6 +290,7 @@ function injectScriptUnit(unit: AdUnit):boolean {
   // Adsterra supplies Popunder for the end of HEAD, Social Bar for the end of BODY.
   // React loads these dynamically after eligibility/approval, not during HTML parsing.
   const kind=adKind(unit);
+  const lane=hilltopOverlayLane(unit)??'primary';
   if(unit.provider==='adsterra'&&(kind==='popunder'||kind==='socialbar')){
     const original=singleNetworkScript(unit.html);
     const position=adsterraScriptPosition(unit);
@@ -300,6 +301,7 @@ function injectScriptUnit(unit: AdUnit):boolean {
     script.dataset.rnAd=unit.id;
     script.dataset.rnAdContent=unit.html;
     script.dataset.rnAdScope=isVerifiedBackgroundPopunder(unit)?'background':'global';
+    script.dataset.rnAdLane=lane;
     script.addEventListener('load',()=>noteAd(unit.id,'network','injected'),{once:true});
     script.addEventListener('error',()=>noteAd(unit.id,'network','script-error'),{once:true});
     window.__rnAdScripts=true;
@@ -315,7 +317,7 @@ function injectScriptUnit(unit: AdUnit):boolean {
     const script=document.createElement('script');
     for(const attr of original.attributes)script.setAttribute(attr.name,attr.value);
     script.async=original.hasAttribute('async');
-    script.dataset.rnAd=unit.id;script.dataset.rnAdContent=unit.html;
+    script.dataset.rnAd=unit.id;script.dataset.rnAdContent=unit.html;script.dataset.rnAdLane=lane;
     script.addEventListener('load',()=>noteAd(unit.id,'network','injected'),{once:true});
     script.addEventListener('error',()=>noteAd(unit.id,'network','script-error'),{once:true});
     window.__rnAdScripts=true;window.__rnAdPath=window.location.pathname;
@@ -324,6 +326,7 @@ function injectScriptUnit(unit: AdUnit):boolean {
   const host = document.createElement('div');
   host.dataset.rnAd = unit.id;
   host.dataset.rnAdContent = unit.html;
+  host.dataset.rnAdLane = lane;
   const template = document.createElement('template');
   template.innerHTML = unit.html;
   for (const node of Array.from(template.content.childNodes)) {
@@ -337,10 +340,14 @@ function injectScriptUnit(unit: AdUnit):boolean {
       host.appendChild(node.cloneNode(true));
     }
   }
+  // Capture the external script's result when the official inline bootstrap
+  // inserts its async script inside the host. A load is not a paid impression.
+  host.addEventListener('load',e=>{if(e.target instanceof HTMLScriptElement)noteAd(unit.id,'network','injected');},true);
+  host.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement)noteAd(unit.id,'network','script-error');},true);
+  noteAd(unit.id,'network','loading');
   document.body.appendChild(host);
   window.__rnAdScripts = true;
   window.__rnAdPath = window.location.pathname;
-  noteAd(unit.id,'network','injected');
   return true;
 }
 
@@ -378,11 +385,11 @@ export function AdsRuntime() {
   const {status}=useAuth();
   const [onClickOff,setOnClickOff]=useState(()=>{try{return sessionStorage.getItem('rn_onclick_consent')==='no';}catch{return false;}});
   const turnOffOnClick=()=>{setOnClickOff(true);try{sessionStorage.setItem('rn_onclick_consent','no');}catch{/* optional */}};
-  const onClickAvailable=status==='anonymous'&&units.some(u=>eligibleOnClickLink(u)||(u.format==='script'&&adKind(u)==='popunder'));
-  // Choose at most one network script per document; the approved Adsterra Popunder
-  // may coexist with a separate HilltopAds navigation Direct URL.
+  const onClickAvailable=status==='anonymous'&&units.some(u=>eligibleOnClickLink(u)||(u.format==='script'&&adKind(u)==='popunder')||hilltopOverlayLane(u)!==null);
+  // Primary script / Direct URL selection stays separate from approved Hilltop
+  // InPage and Video MultiTag lanes.
   const selected=useRef<{path:string;id:string}|null>(null);
-  const choices=units.filter(u=>u.format==='script'||eligibleOnClickLink(u));
+  const choices=units.filter(u=>(u.format==='script'||eligibleOnClickLink(u))&&!hilltopOverlayLane(u));
   // Opting out excludes all network scripts (MultiTag can also open popups).
   const allowedChoices=onClickOff?[]:choices;
   const previous=selected.current?.path===pathname?allowedChoices.find(u=>u.id===selected.current?.id):undefined;
@@ -400,10 +407,12 @@ export function AdsRuntime() {
     // Scripts can register listeners that removing their tag cannot undo. Reset the document when
     // leaving the route where they ran, or when the provider/global switch is turned off.
     const injected = Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
+    const primary=injected.filter(el=>!el.dataset.rnAdLane||el.dataset.rnAdLane==='primary');
     const hasAdsense = !!document.querySelector(`script[src^="${ADSENSE_SRC}"]`);
     if ((window.__rnAdPath && window.__rnAdPath !== pathname) ||
-        (injected.length>0 && (onClickOff || !delivery || injected.some(el=>el.dataset.rnAd!==delivery.id||(el.dataset.rnAdScope==='background')!==scopedBackground))) ||
-        (window.__rnAdScripts && (!enabled || injected.some(el => !units.some(u => u.id === el.dataset.rnAd && u.format === 'script' && u.html === el.dataset.rnAdContent)) || loadedDirectBanners().some(([id, signature]) => !units.some(u => u.id === id && isDirectBanner(u) &&
+        (injected.length>0 && onClickOff) ||
+        (primary.length>0 && (!delivery || primary.some(el=>el.dataset.rnAd!==delivery.id||(el.dataset.rnAdScope==='background')!==scopedBackground))) ||
+        (window.__rnAdScripts && (!enabled || injected.some(el => !units.some(u => u.id === el.dataset.rnAd && u.format === 'script' && u.html === el.dataset.rnAdContent && (hilltopOverlayLane(u)??'primary')===(el.dataset.rnAdLane??'primary'))) || loadedDirectBanners().some(([id, signature]) => !units.some(u => u.id === id && isDirectBanner(u) &&
           (isAdcashBanner(u) ? signature === 'adcash:' + u.placementId : u.html === signature))))) ||
         (hasAdsense && !adsenseAllowed)) {
       window.location.reload();
@@ -411,15 +420,32 @@ export function AdsRuntime() {
     }
     if (!enabled || onClickOff || !delivery || delivery.format!=='script') return;
     // Cap injection, not the vendor's actual popup count or paid impressions.
-    if(injected.length||!networkDue())return;
+    if(primary.length||!networkDue())return;
     const candidate=delivery;
     if(!isDue(candidate,pathname)||(!isAdsterraPagePopunder(candidate)&&adKind(candidate)==='popunder'&&!onClickDue()))return;
     const timer=window.setTimeout(()=>{
-      if(document.querySelector('[data-rn-ad]')||!isDue(candidate,pathname)||!networkDue()||(!isAdsterraPagePopunder(candidate)&&adKind(candidate)==='popunder'&&!onClickDue()))return;
+      if(document.querySelector('[data-rn-ad]:not([data-rn-ad-lane]),[data-rn-ad-lane="primary"]')||!isDue(candidate,pathname)||!networkDue()||(!isAdsterraPagePopunder(candidate)&&adKind(candidate)==='popunder'&&!onClickDue()))return;
       if(injectScriptUnit(candidate)){recordShown(candidate,pathname);recordNetwork(candidate);if(adKind(candidate)==='popunder'&&!isAdsterraPagePopunder(candidate))markOnClick();}
     },Math.max(0,candidate.delaySeconds??0)*1000);
     return ()=>clearTimeout(timer);
   }, [units, pathname, enabled, adsenseAllowed, delivery,onClickOff,scopedBackground]);
+
+  // Supplemental lanes: independent per-zone caps, not the shared primary
+  // network deadline. One approved tag per lane per document; no auto-refresh
+  // or retries after insertion. The original vendor script controls display.
+  useEffect(() => {
+    if(!enabled||onClickOff||status!=='anonymous'||isAdFreePath(pathname))return;
+    const due=(u:AdUnit)=>isDue(u,pathname);
+    const picks=chooseHilltopOverlays(units,due,lastSeen,networkPick,window.innerWidth);
+    const timers=picks.map(candidate=>window.setTimeout(()=>{
+      const lane=hilltopOverlayLane(candidate);
+      if(!lane||!due(candidate)||document.visibilityState==='hidden')return;
+      const existing=Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
+      if(existing.some(el=>el.dataset.rnAdLane===lane||el.dataset.rnAd===candidate.id||el.dataset.rnAdContent===candidate.html))return;
+      if(injectScriptUnit(candidate))recordShown(candidate,pathname);
+    },Math.max(0,candidate.delaySeconds??0)*1000));
+    return ()=>timers.forEach(id=>clearTimeout(id));
+  },[units,pathname,enabled,onClickOff,status,networkPick]);
 
   // Pop-up: first eligible unit for this page, after its delay.
   useEffect(() => {
@@ -447,7 +473,7 @@ export function AdsRuntime() {
       if(!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!onClickDue())return;
       if(!(e.target instanceof Element)||!isPublicContentClick(e.target))return;
       const injected=Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
-      if(injected.some(el=>!adsterraPopunder||el.dataset.rnAd!==delivery?.id||(el.dataset.rnAdScope==='background')!==scopedBackground)||Date.now()-shownAt<Math.max(0,candidate.delaySeconds??0)*1000)return;
+      if(injected.some(el=>{const lane=el.dataset.rnAdLane;if(lane==='inpage'||lane==='video')return !units.some(u=>u.id===el.dataset.rnAd&&u.html===el.dataset.rnAdContent&&hilltopOverlayLane(u)===lane);return !adsterraPopunder||el.dataset.rnAd!==delivery?.id||(el.dataset.rnAdScope==='background')!==scopedBackground;})||Date.now()-shownAt<Math.max(0,candidate.delaySeconds??0)*1000)return;
       // No preventDefault, simulated clicks or retries. Browser decides tab focus.
       markOnClick();
       recordShown(candidate,pathname);
@@ -455,7 +481,7 @@ export function AdsRuntime() {
     };
     document.addEventListener('click',onClick,true);
     return ()=>document.removeEventListener('click',onClick,true);
-  },[pathname,onClickAvailable,onClickOff,directDelivery,scopedBackground,adsterraPopunder,delivery]);
+  },[pathname,onClickAvailable,onClickOff,directDelivery,scopedBackground,adsterraPopunder,delivery,units]);
 
   return <>
     {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">{scopedBackground ? 'Khi bấm vùng nền, quảng cáo theo tần suất Adsterra; khi điều hướng, HilltopAds có khoảng cách 30 giây nếu được bật.' : adsterraPopunder&&directDelivery ? 'Khi bấm trên trang hoặc điều hướng, có thể mở tab quảng cáo. HilltopAds có khoảng cách 30 giây; Adsterra theo tần suất riêng.' : delivery && isPageClickPopunder(delivery) ? 'Khi bấm trên trang, có thể mở tab quảng cáo theo tần suất nhà cung cấp.' : 'Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).'}{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
