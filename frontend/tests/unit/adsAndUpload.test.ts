@@ -391,3 +391,31 @@ describe('provider-confirmed background scope',()=>{
     expect(contentDirectForDelivery(direct,[direct],()=>0,0)?.id).toBe('content');
   });
 });
+
+
+import { hilltopOverlayLane, chooseHilltopOverlays } from '@/features/ads/placement';
+describe('independent HilltopAds MultiTag overlays',()=>{
+  const make=(id:string,name:string,extra:Partial<AdUnit>={}):AdUnit=>({id,name,provider:'hilltopads',format:'script',enabled:true,scriptApproved:true,html:'<script src="https://example.com/'+id+'.js"></script>',...extra} as AdUnit);
+  it('allocates one InPage and one Video without consuming the primary Popunder or Direct URL choice',()=>{
+    const inpage=make('inpage','HilltopAds - InPage MultiTag');
+    const video=make('video','HilltopAds - Video MultiTag VAST');
+    const pop=make('pop','Adsterra Popunder',{provider:'adsterra',html:'<script src="https://abscloud.org/1/'+ 'a'.repeat(32)+'"></script>'});
+    const direct=make('direct','OnClick',{format:'newtab',targetUrl:'https://example.com/direct'});
+    const all=[inpage,video,pop,direct];
+    expect(chooseHilltopOverlays(all,()=>true,()=>0,0,1024).map(u=>u.id)).toEqual(['inpage','video']);
+    expect(chooseNetworkDelivery(all,()=>0,0)?.id).toBe('pop');
+    expect(contentDirectForDelivery(pop,all,()=>0,0)?.id).toBe('direct');
+    expect(chooseHilltopOverlays(all,u=>u.id!=='inpage',()=>0,0,1024).map(u=>u.id)).toEqual(['video']);
+  });
+  it('respects approval, provider, device, per-zone due status and deduplicates tag and placement',()=>{
+    const inpage=make('inpage','HilltopAds - InPage MultiTag',{placementId:'one'});
+    const video=make('video','HilltopAds - Video MultiTag VAST',{device:'desktop'});
+    expect(hilltopOverlayLane({...inpage,scriptApproved:false})).toBeNull();
+    expect(hilltopOverlayLane({...inpage,enabled:false})).toBeNull();
+    expect(hilltopOverlayLane({...inpage,provider:'clickadu'})).toBeNull();
+    expect(hilltopOverlayLane(make('vast','Video VAST 3.0'))).toBeNull();
+    expect(chooseHilltopOverlays([inpage,video],()=>true,()=>0,0,375).map(u=>u.id)).toEqual(['inpage']);
+    expect(chooseHilltopOverlays([inpage,{...video,html:inpage.html}],()=>true,()=>0,0,1024)).toHaveLength(1);
+    expect(chooseHilltopOverlays([inpage,{...video,placementId:'one'}],()=>true,()=>0,0,1024)).toHaveLength(1);
+  });
+});

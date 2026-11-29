@@ -263,7 +263,26 @@ export function contentDirectForDelivery(delivery:AdUnit|undefined, units:AdUnit
   if(!isAdsterraPagePopunder(delivery))return undefined;
   return chooseNetworkUnit(units.filter(u=>u.provider==='hilltopads'&&eligibleOnClickLink(u)),last,seed);
 }
+export type HilltopOverlayLane = 'inpage' | 'video';
+// Explicitly named, approved HilltopAds MultiTag script zones only. The provider
+// still controls the formats inside each MultiTag (which can include Popup).
+export function hilltopOverlayLane(u:AdUnit):HilltopOverlayLane|null {
+  if(!u.enabled||u.provider!=='hilltopads'||u.format!=='script'||!u.scriptApproved||!u.html||!/multi[ -]?tag/i.test(u.name)||adKind(u)==='popunder')return null;
+  if(/in[ -]?page/i.test(u.name)&&!/video|vast/i.test(u.name))return 'inpage';
+  if(/video|vast/i.test(u.name)&&!/in[ -]?page/i.test(u.name))return 'video';
+  return null;
+}
+export function chooseHilltopOverlays(units:AdUnit[],due:(u:AdUnit)=>boolean,last:(id:string)=>number,seed:number,viewport:number):AdUnit[] {
+  const eligible=units.filter(u=>hilltopOverlayLane(u)!==null&&due(u)&&!(u.device==='mobile'&&viewport>=768)&&!(u.device==='desktop'&&viewport<768));
+  const selected:AdUnit[]=[];
+  for(const lane of ['inpage','video'] as const){
+    const pick=chooseNetworkUnit(eligible.filter(u=>hilltopOverlayLane(u)===lane&&!selected.some(v=>v.id===u.id||v.html===u.html||(!!v.placementId&&v.placementId===u.placementId))),last,seed);
+    if(pick)selected.push(pick);
+  }
+  return selected;
+}
 export function chooseNetworkDelivery(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
+  units=units.filter(u=>!hilltopOverlayLane(u));
   const adsterra=units.filter(isAdsterraPagePopunder);
   const pageClick=units.filter(isPageClickPopunder);
   return chooseNetworkUnit(adsterra.length?adsterra:pageClick.length?pageClick:units,last,seed);
