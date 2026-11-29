@@ -436,15 +436,42 @@ export function AdsRuntime() {
   useEffect(() => {
     if(!enabled||onClickOff||status!=='anonymous'||isAdFreePath(pathname))return;
     const due=(u:AdUnit)=>isDue(u,pathname);
-    const picks=chooseHilltopOverlays(units,due,lastSeen,networkPick,window.innerWidth);
-    const timers=picks.map(candidate=>window.setTimeout(()=>{
-      const lane=hilltopOverlayLane(candidate);
-      if(!lane||!due(candidate)||document.visibilityState==='hidden')return;
-      const existing=Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
-      if(existing.some(el=>el.dataset.rnAdLane===lane||el.dataset.rnAd===candidate.id||el.dataset.rnAdContent===candidate.html))return;
-      if(injectScriptUnit(candidate))recordShown(candidate,pathname);
-    },Math.max(0,candidate.delaySeconds??0)*1000));
-    return ()=>timers.forEach(id=>clearTimeout(id));
+    const timers=new Set<number>();
+    const pending=new Set<string>();
+    let wake:number|undefined;
+    const existing=()=>Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
+    const available=(u:AdUnit)=>!!hilltopOverlayLane(u)&&!existing().some(el=>el.dataset.rnAdLane===hilltopOverlayLane(u)||el.dataset.rnAd===u.id||el.dataset.rnAdContent===u.html);
+    const schedule=()=>{
+      if(wake!==undefined)window.clearTimeout(wake);
+      wake=undefined;
+      if(document.visibilityState==='hidden')return;
+      const candidates=units.filter(u=>available(u)&&!pending.has(hilltopOverlayLane(u)!));
+      for(const candidate of chooseHilltopOverlays(candidates,due,lastSeen,networkPick,window.innerWidth)){
+        const lane=hilltopOverlayLane(candidate)!;
+        pending.add(lane);
+        const id=window.setTimeout(()=>{
+          timers.delete(id);
+          pending.delete(lane);
+          if(!available(candidate)||!due(candidate)||document.visibilityState==='hidden')return;
+          if(injectScriptUnit(candidate))recordShown(candidate,pathname);
+        },Math.max(0,candidate.delaySeconds??0)*1000);
+        timers.add(id);
+      }
+      // Wake only for a not-yet-mounted lane's future eligibility. Never
+      // reload a mounted tag, retry no-fill, or create artificial impressions.
+      const deadlines=candidates.filter(u=>!pending.has(hilltopOverlayLane(u)!)&&(u.frequencyMinutes??0)>0&&!due(u))
+        .map(u=>lastSeen(u.id)+(u.frequencyMinutes??0)*60_000);
+      if(deadlines.length)wake=window.setTimeout(schedule,Math.max(1,Math.min(...deadlines)-Date.now()));
+    };
+    schedule();
+    document.addEventListener('visibilitychange',schedule);
+    window.addEventListener('resize',schedule);
+    return ()=>{
+      if(wake!==undefined)window.clearTimeout(wake);
+      timers.forEach(id=>window.clearTimeout(id));
+      document.removeEventListener('visibilitychange',schedule);
+      window.removeEventListener('resize',schedule);
+    };
   },[units,pathname,enabled,onClickOff,status,networkPick]);
 
   // Pop-up: first eligible unit for this page, after its delay.
