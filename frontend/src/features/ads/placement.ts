@@ -238,6 +238,19 @@ export function planBanners(units:AdUnit[],page:AdPage,viewport:number,seed:numb
 
 /** Rotation by least recently attempted eligible unit, with weights only breaking ties.
  * Callers must enforce the one-network-per-document rule and provider frequency caps. */
+/** Prefer an approved official page-click Popunder tag when it is due. Direct URLs
+ * remain a navigation-only alternative. The caller supplies eligible, due units;
+ * never attach a paid Direct URL to blank areas or stack two popup listeners. */
+export function isPageClickPopunder(u:AdUnit):boolean {
+  return u.format==='script'&&u.scriptApproved===true&&!!u.html&&
+    ((u.provider==='adsterra'&&adsterraScriptPosition(u)==='head'&&adKind(u)==='popunder')||
+     (u.provider==='hilltopads'&&adKind(u)==='popunder'));
+}
+export function chooseNetworkDelivery(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
+  const pageClick=units.filter(isPageClickPopunder);
+  return chooseNetworkUnit(pageClick.length?pageClick:units,last,seed);
+}
+
 export function chooseNetworkUnit(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
   if(!units.length)return undefined;
   const oldest=Math.min(...units.map(u=>last(u.id)));

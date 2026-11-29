@@ -7,7 +7,7 @@ import type { AdPage, AdSlot as AdSlotName, AdUnit } from '@/types/api';
 import { isAdcashBanner, isAllowedAdUnit, isDirectBanner, requiresDirectScript } from './providers';
 import { hasVisibleCreative, loadedDirectBanners, mountAdcashBanner, mountDirectBanner } from './directCreative';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkUnit, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
+import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
 import { comicRoute, chapterRoute } from '@/app/paths';
 import { cn } from '@/utils/format';
 
@@ -384,7 +384,7 @@ export function AdsRuntime() {
   // Opting out excludes all network scripts (MultiTag can also open popups).
   const allowedChoices=onClickOff?[]:choices;
   const previous=selected.current?.path===pathname?allowedChoices.find(u=>u.id===selected.current?.id):undefined;
-  const delivery=previous??chooseNetworkUnit(allowedChoices.filter(u=>eligibleOnClickLink(u)||
+  const delivery=previous??chooseNetworkDelivery(allowedChoices.filter(u=>eligibleOnClickLink(u)||
     (networkDue()&&isDue(u,pathname)&&(adKind(u)!=='popunder'||onClickDue()))),lastSeen,networkPick);
   if(delivery)selected.current={path:pathname,id:delivery.id};
   const directConfigured=!!delivery&&eligibleOnClickLink(delivery);
@@ -453,7 +453,7 @@ export function AdsRuntime() {
   },[pathname,onClickAvailable,onClickOff,directConfigured,delivery]);
 
   return <>
-    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
+    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">{delivery && isPageClickPopunder(delivery) ? 'Khi bấm trên trang, có thể mở tab quảng cáo theo tần suất nhà cung cấp.' : 'Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).'}{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
     {popup && popup.path === pathname && units.some(u => u.id === popup.unit.id) && <AdPopup unit={popup.unit} onClose={() => setPopup(null)} />}
   </>;
 }
