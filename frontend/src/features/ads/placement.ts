@@ -251,15 +251,22 @@ export function isPageClickPopunder(u:AdUnit):boolean {
 export function isVerifiedBackgroundPopunder(u:AdUnit):boolean {
   return u.trigger==='background'&&u.provider==='adsterra'&&isPageClickPopunder(u);
 }
+// Adsterra's original page-wide Popunder and HilltopAds content Direct URL may
+// be enabled together. Keep at most one opaque network script; the browser and
+// vendor control actual popup delivery. No synthetic clicks or retry logic.
+export function isAdsterraPagePopunder(u:AdUnit):boolean {
+  return u.provider==='adsterra'&&isPageClickPopunder(u);
+}
 export function contentDirectForDelivery(delivery:AdUnit|undefined, units:AdUnit[], last:(id:string)=>number,seed:number):AdUnit|undefined {
   if(!delivery)return undefined;
   if(eligibleOnClickLink(delivery))return delivery;
-  if(!isVerifiedBackgroundPopunder(delivery))return undefined;
+  if(!isAdsterraPagePopunder(delivery))return undefined;
   return chooseNetworkUnit(units.filter(u=>u.provider==='hilltopads'&&eligibleOnClickLink(u)),last,seed);
 }
 export function chooseNetworkDelivery(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
+  const adsterra=units.filter(isAdsterraPagePopunder);
   const pageClick=units.filter(isPageClickPopunder);
-  return chooseNetworkUnit(pageClick.length?pageClick:units,last,seed);
+  return chooseNetworkUnit(adsterra.length?adsterra:pageClick.length?pageClick:units,last,seed);
 }
 
 export function chooseNetworkUnit(units:AdUnit[],last:(id:string)=>number,seed:number):AdUnit|undefined {
