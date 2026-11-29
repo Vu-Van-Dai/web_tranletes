@@ -7,7 +7,7 @@ import type { AdPage, AdSlot as AdSlotName, AdUnit } from '@/types/api';
 import { isAdcashBanner, isAllowedAdUnit, isDirectBanner, requiresDirectScript } from './providers';
 import { hasVisibleCreative, loadedDirectBanners, mountAdcashBanner, mountDirectBanner } from './directCreative';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, isVerifiedBackgroundPopunder, contentDirectForDelivery, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
+import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, isVerifiedBackgroundPopunder, isAdsterraPagePopunder, contentDirectForDelivery, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
 import { comicRoute, chapterRoute } from '@/app/paths';
 import { cn } from '@/utils/format';
 
@@ -379,16 +379,18 @@ export function AdsRuntime() {
   const [onClickOff,setOnClickOff]=useState(()=>{try{return sessionStorage.getItem('rn_onclick_consent')==='no';}catch{return false;}});
   const turnOffOnClick=()=>{setOnClickOff(true);try{sessionStorage.setItem('rn_onclick_consent','no');}catch{/* optional */}};
   const onClickAvailable=status==='anonymous'&&units.some(u=>eligibleOnClickLink(u)||(u.format==='script'&&adKind(u)==='popunder'));
-  // Choose one delivery mode for a document. Never stack popup networks.
+  // Choose at most one network script per document; the approved Adsterra Popunder
+  // may coexist with a separate HilltopAds navigation Direct URL.
   const selected=useRef<{path:string;id:string}|null>(null);
   const choices=units.filter(u=>u.format==='script'||eligibleOnClickLink(u));
   // Opting out excludes all network scripts (MultiTag can also open popups).
   const allowedChoices=onClickOff?[]:choices;
   const previous=selected.current?.path===pathname?allowedChoices.find(u=>u.id===selected.current?.id):undefined;
   const delivery=previous??chooseNetworkDelivery(allowedChoices.filter(u=>eligibleOnClickLink(u)||
-    (networkDue()&&isDue(u,pathname)&&(adKind(u)!=='popunder'||onClickDue()))),lastSeen,networkPick);
+    (networkDue()&&isDue(u,pathname)&&(isAdsterraPagePopunder(u)||adKind(u)!=='popunder'||onClickDue()))),lastSeen,networkPick);
   if(delivery)selected.current={path:pathname,id:delivery.id};
   const scopedBackground=!!delivery&&isVerifiedBackgroundPopunder(delivery);
+  const adsterraPopunder=!!delivery&&isAdsterraPagePopunder(delivery);
   const directDelivery=contentDirectForDelivery(delivery,allowedChoices,lastSeen,networkPick);
   const [popup, setPopup] = useState<{ unit: AdUnit; path: string } | null>(null);
   const adsenseAllowed = enabled && group === 'comic' && !!adsenseClient && site.data?.ads.providerEnabled?.adsense !== false;
@@ -411,10 +413,10 @@ export function AdsRuntime() {
     // Cap injection, not the vendor's actual popup count or paid impressions.
     if(injected.length||!networkDue())return;
     const candidate=delivery;
-    if(!isDue(candidate,pathname)||(adKind(candidate)==='popunder'&&!onClickDue()))return;
+    if(!isDue(candidate,pathname)||(!isAdsterraPagePopunder(candidate)&&adKind(candidate)==='popunder'&&!onClickDue()))return;
     const timer=window.setTimeout(()=>{
-      if(document.querySelector('[data-rn-ad]')||!isDue(candidate,pathname)||!networkDue()||(adKind(candidate)==='popunder'&&!onClickDue()))return;
-      if(injectScriptUnit(candidate)){recordShown(candidate,pathname);recordNetwork(candidate);if(adKind(candidate)==='popunder'&&!isVerifiedBackgroundPopunder(candidate))markOnClick();}
+      if(document.querySelector('[data-rn-ad]')||!isDue(candidate,pathname)||!networkDue()||(!isAdsterraPagePopunder(candidate)&&adKind(candidate)==='popunder'&&!onClickDue()))return;
+      if(injectScriptUnit(candidate)){recordShown(candidate,pathname);recordNetwork(candidate);if(adKind(candidate)==='popunder'&&!isAdsterraPagePopunder(candidate))markOnClick();}
     },Math.max(0,candidate.delaySeconds??0)*1000);
     return ()=>clearTimeout(timer);
   }, [units, pathname, enabled, adsenseAllowed, delivery,onClickOff,scopedBackground]);
@@ -445,7 +447,7 @@ export function AdsRuntime() {
       if(!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!onClickDue())return;
       if(!(e.target instanceof Element)||!isPublicContentClick(e.target))return;
       const injected=Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
-      if(injected.some(el=>!scopedBackground||el.dataset.rnAd!==delivery?.id||el.dataset.rnAdScope!=='background')||Date.now()-shownAt<Math.max(0,candidate.delaySeconds??0)*1000)return;
+      if(injected.some(el=>!adsterraPopunder||el.dataset.rnAd!==delivery?.id||(el.dataset.rnAdScope==='background')!==scopedBackground)||Date.now()-shownAt<Math.max(0,candidate.delaySeconds??0)*1000)return;
       // No preventDefault, simulated clicks or retries. Browser decides tab focus.
       markOnClick();
       recordShown(candidate,pathname);
@@ -453,10 +455,10 @@ export function AdsRuntime() {
     };
     document.addEventListener('click',onClick,true);
     return ()=>document.removeEventListener('click',onClick,true);
-  },[pathname,onClickAvailable,onClickOff,directDelivery,scopedBackground,delivery]);
+  },[pathname,onClickAvailable,onClickOff,directDelivery,scopedBackground,adsterraPopunder,delivery]);
 
   return <>
-    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">{scopedBackground ? 'Khi bấm vùng nền, quảng cáo theo tần suất Adsterra; khi điều hướng, HilltopAds có khoảng cách 30 giây nếu được bật.' : delivery && isPageClickPopunder(delivery) ? 'Khi bấm trên trang, có thể mở tab quảng cáo theo tần suất nhà cung cấp.' : 'Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).'}{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
+    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">{scopedBackground ? 'Khi bấm vùng nền, quảng cáo theo tần suất Adsterra; khi điều hướng, HilltopAds có khoảng cách 30 giây nếu được bật.' : adsterraPopunder&&directDelivery ? 'Khi bấm trên trang hoặc điều hướng, có thể mở tab quảng cáo. HilltopAds có khoảng cách 30 giây; Adsterra theo tần suất riêng.' : delivery && isPageClickPopunder(delivery) ? 'Khi bấm trên trang, có thể mở tab quảng cáo theo tần suất nhà cung cấp.' : 'Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).'}{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
     {popup && popup.path === pathname && units.some(u => u.id === popup.unit.id) && <AdPopup unit={popup.unit} onClose={() => setPopup(null)} />}
   </>;
 }
