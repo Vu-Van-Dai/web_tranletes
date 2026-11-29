@@ -7,7 +7,7 @@ import type { AdPage, AdSlot as AdSlotName, AdUnit } from '@/types/api';
 import { isAdcashBanner, isAllowedAdUnit, isDirectBanner, requiresDirectScript } from './providers';
 import { hasVisibleCreative, loadedDirectBanners, mountAdcashBanner, mountDirectBanner } from './directCreative';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, isVerifiedBackgroundPopunder, isAdsterraPagePopunder, hilltopOverlayLane, chooseHilltopOverlays, contentDirectForDelivery, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
+import { dimensions, fitsSlot, standaloneLink, noteAd, adKind, singleNetworkScript, adsterraScriptPosition, planBanners, chooseNetworkDelivery, isPageClickPopunder, isVerifiedBackgroundPopunder, isAdsterraPagePopunder, independentScriptLane, independentScriptMinutes, chooseIndependentScripts, primaryNetworkChoices, eligibleOnClickLink, isPublicContentClick, ONCLICK_SECONDS, onClickDeadlineFrom } from './placement';
 import { comicRoute, chapterRoute } from '@/app/paths';
 import { cn } from '@/utils/format';
 
@@ -290,7 +290,7 @@ function injectScriptUnit(unit: AdUnit):boolean {
   // Adsterra supplies Popunder for the end of HEAD, Social Bar for the end of BODY.
   // React loads these dynamically after eligibility/approval, not during HTML parsing.
   const kind=adKind(unit);
-  const lane=hilltopOverlayLane(unit)??'primary';
+  const lane=independentScriptLane(unit)??'primary';
   if(unit.provider==='adsterra'&&(kind==='popunder'||kind==='socialbar')){
     const original=singleNetworkScript(unit.html);
     const position=adsterraScriptPosition(unit);
@@ -385,20 +385,19 @@ export function AdsRuntime() {
   const {status}=useAuth();
   const [onClickOff,setOnClickOff]=useState(()=>{try{return sessionStorage.getItem('rn_onclick_consent')==='no';}catch{return false;}});
   const turnOffOnClick=()=>{setOnClickOff(true);try{sessionStorage.setItem('rn_onclick_consent','no');}catch{/* optional */}};
-  const onClickAvailable=status==='anonymous'&&units.some(u=>eligibleOnClickLink(u)||(u.format==='script'&&adKind(u)==='popunder')||hilltopOverlayLane(u)!==null);
-  // Primary script / Direct URL selection stays separate from approved Hilltop
-  // InPage and Video MultiTag lanes.
+  const onClickAvailable=status==='anonymous'&&units.some(u=>eligibleOnClickLink(u)||(u.format==='script'&&adKind(u)==='popunder')||independentScriptLane(u)!==null);
+  // Independent script lanes never compete with navigation Direct URLs.
   const selected=useRef<{path:string;id:string}|null>(null);
-  const choices=units.filter(u=>(u.format==='script'||eligibleOnClickLink(u))&&!hilltopOverlayLane(u));
+  const choices=primaryNetworkChoices(units);
   // Opting out excludes all network scripts (MultiTag can also open popups).
   const allowedChoices=onClickOff?[]:choices;
   const previous=selected.current?.path===pathname?allowedChoices.find(u=>u.id===selected.current?.id):undefined;
   const delivery=previous??chooseNetworkDelivery(allowedChoices.filter(u=>eligibleOnClickLink(u)||
     (networkDue()&&isDue(u,pathname)&&(isAdsterraPagePopunder(u)||adKind(u)!=='popunder'||onClickDue()))),lastSeen,networkPick);
   if(delivery)selected.current={path:pathname,id:delivery.id};
-  const scopedBackground=!!delivery&&isVerifiedBackgroundPopunder(delivery);
-  const adsterraPopunder=!!delivery&&isAdsterraPagePopunder(delivery);
-  const directDelivery=contentDirectForDelivery(delivery,allowedChoices,lastSeen,networkPick);
+  const adsterraConfigured=units.some(u=>independentScriptLane(u)==='adsterra-popunder');
+  const scopedBackground=units.some(u=>independentScriptLane(u)==='adsterra-popunder'&&isVerifiedBackgroundPopunder(u));
+  const directDelivery=delivery&&eligibleOnClickLink(delivery)?delivery:undefined;
   const [popup, setPopup] = useState<{ unit: AdUnit; path: string } | null>(null);
   const adsenseAllowed = enabled && group === 'comic' && !!adsenseClient && site.data?.ads.providerEnabled?.adsense !== false;
 
@@ -411,8 +410,8 @@ export function AdsRuntime() {
     const hasAdsense = !!document.querySelector(`script[src^="${ADSENSE_SRC}"]`);
     if ((window.__rnAdPath && window.__rnAdPath !== pathname) ||
         (injected.length>0 && onClickOff) ||
-        (primary.length>0 && (!delivery || primary.some(el=>el.dataset.rnAd!==delivery.id||(el.dataset.rnAdScope==='background')!==scopedBackground))) ||
-        (window.__rnAdScripts && (!enabled || injected.some(el => !units.some(u => u.id === el.dataset.rnAd && u.format === 'script' && u.html === el.dataset.rnAdContent && (hilltopOverlayLane(u)??'primary')===(el.dataset.rnAdLane??'primary'))) || loadedDirectBanners().some(([id, signature]) => !units.some(u => u.id === id && isDirectBanner(u) &&
+        (primary.length>0 && (!delivery || primary.some(el=>el.dataset.rnAd!==delivery.id||(el.dataset.rnAdScope==='background')!==isVerifiedBackgroundPopunder(delivery)))) ||
+        (window.__rnAdScripts && (!enabled || injected.some(el => !units.some(u => u.id === el.dataset.rnAd && u.format === 'script' && u.html === el.dataset.rnAdContent && (independentScriptLane(u)??'primary')===(el.dataset.rnAdLane??'primary')&&(el.dataset.rnAdScope==='background')===isVerifiedBackgroundPopunder(u))) || loadedDirectBanners().some(([id, signature]) => !units.some(u => u.id === id && isDirectBanner(u) &&
           (isAdcashBanner(u) ? signature === 'adcash:' + u.placementId : u.html === signature))))) ||
         (hasAdsense && !adsenseAllowed)) {
       window.location.reload();
@@ -430,24 +429,24 @@ export function AdsRuntime() {
     return ()=>clearTimeout(timer);
   }, [units, pathname, enabled, adsenseAllowed, delivery,onClickOff,scopedBackground]);
 
-  // Supplemental lanes: independent per-zone caps, not the shared primary
+  // Independent Adsterra and Hilltop script lanes: per-zone caps, not the shared primary
   // network deadline. One approved tag per lane per document; no auto-refresh
   // or retries after insertion. The original vendor script controls display.
   useEffect(() => {
     if(!enabled||onClickOff||status!=='anonymous'||isAdFreePath(pathname))return;
-    const due=(u:AdUnit)=>isDue(u,pathname);
+    const due=(u:AdUnit)=>isDue({...u,frequencyMinutes:independentScriptMinutes(u)},pathname);
     const timers=new Set<number>();
     const pending=new Set<string>();
     let wake:number|undefined;
     const existing=()=>Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
-    const available=(u:AdUnit)=>!!hilltopOverlayLane(u)&&!existing().some(el=>el.dataset.rnAdLane===hilltopOverlayLane(u)||el.dataset.rnAd===u.id||el.dataset.rnAdContent===u.html);
+    const available=(u:AdUnit)=>!!independentScriptLane(u)&&!existing().some(el=>el.dataset.rnAdLane===independentScriptLane(u)||el.dataset.rnAd===u.id||el.dataset.rnAdContent===u.html);
     const schedule=()=>{
       if(wake!==undefined)window.clearTimeout(wake);
       wake=undefined;
       if(document.visibilityState==='hidden')return;
-      const candidates=units.filter(u=>available(u)&&!pending.has(hilltopOverlayLane(u)!));
-      for(const candidate of chooseHilltopOverlays(candidates,due,lastSeen,networkPick,window.innerWidth)){
-        const lane=hilltopOverlayLane(candidate)!;
+      const candidates=units.filter(u=>available(u)&&!pending.has(independentScriptLane(u)!));
+      for(const candidate of chooseIndependentScripts(candidates,due,lastSeen,networkPick,window.innerWidth)){
+        const lane=independentScriptLane(candidate)!;
         pending.add(lane);
         const id=window.setTimeout(()=>{
           timers.delete(id);
@@ -459,8 +458,8 @@ export function AdsRuntime() {
       }
       // Wake only for a not-yet-mounted lane's future eligibility. Never
       // reload a mounted tag, retry no-fill, or create artificial impressions.
-      const deadlines=candidates.filter(u=>!pending.has(hilltopOverlayLane(u)!)&&(u.frequencyMinutes??0)>0&&!due(u))
-        .map(u=>lastSeen(u.id)+(u.frequencyMinutes??0)*60_000);
+      const deadlines=candidates.filter(u=>!pending.has(independentScriptLane(u)!)&&independentScriptMinutes(u)>0&&!due(u))
+        .map(u=>lastSeen(u.id)+independentScriptMinutes(u)*60_000);
       if(deadlines.length)wake=window.setTimeout(schedule,Math.max(1,Math.min(...deadlines)-Date.now()));
     };
     schedule();
@@ -476,7 +475,7 @@ export function AdsRuntime() {
 
   // Pop-up: first eligible unit for this page, after its delay.
   useEffect(() => {
-    if (isAdFreePath(pathname) || onClickOff || delivery) return;
+    if (isAdFreePath(pathname) || onClickOff || delivery || adsterraConfigured) return;
     const unit = units.find((u) => u.format === 'popup' && targets(u, group) && isDue(u, pathname));
     if (!unit) return;
     const id = setTimeout(() => {
@@ -484,7 +483,7 @@ export function AdsRuntime() {
       setPopup({ unit, path: pathname });
     }, Math.max(0, unit.delaySeconds ?? 0) * 1000);
     return () => clearTimeout(id);
-  }, [units, group, pathname,delivery,onClickOff]);
+  }, [units, group, pathname,delivery,onClickOff,adsterraConfigured]);
 
   // Only explicitly enabled Auto ads on classified, non-mature comic pages.
   useEffect(() => {
@@ -500,7 +499,7 @@ export function AdsRuntime() {
       if(!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!onClickDue())return;
       if(!(e.target instanceof Element)||!isPublicContentClick(e.target))return;
       const injected=Array.from(document.querySelectorAll<HTMLElement>('[data-rn-ad]'));
-      if(injected.some(el=>{const lane=el.dataset.rnAdLane;if(lane==='inpage'||lane==='video')return !units.some(u=>u.id===el.dataset.rnAd&&u.html===el.dataset.rnAdContent&&hilltopOverlayLane(u)===lane);return !adsterraPopunder||el.dataset.rnAd!==delivery?.id||(el.dataset.rnAdScope==='background')!==scopedBackground;})||Date.now()-shownAt<Math.max(0,candidate.delaySeconds??0)*1000)return;
+      if(injected.some(el=>!units.some(u=>u.id===el.dataset.rnAd&&u.html===el.dataset.rnAdContent&&independentScriptLane(u)!==null&&independentScriptLane(u)===el.dataset.rnAdLane&&(el.dataset.rnAdScope==='background')===isVerifiedBackgroundPopunder(u)))||Date.now()-shownAt<Math.max(0,candidate.delaySeconds??0)*1000)return;
       // No preventDefault, simulated clicks or retries. Browser decides tab focus.
       markOnClick();
       recordShown(candidate,pathname);
@@ -508,10 +507,10 @@ export function AdsRuntime() {
     };
     document.addEventListener('click',onClick,true);
     return ()=>document.removeEventListener('click',onClick,true);
-  },[pathname,onClickAvailable,onClickOff,directDelivery,scopedBackground,adsterraPopunder,delivery,units]);
+  },[pathname,onClickAvailable,onClickOff,directDelivery,units]);
 
   return <>
-    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">{scopedBackground ? 'Khi bấm vùng nền, quảng cáo theo tần suất Adsterra; khi điều hướng, HilltopAds có khoảng cách 30 giây nếu được bật.' : adsterraPopunder&&directDelivery ? 'Khi bấm trên trang hoặc điều hướng, có thể mở tab quảng cáo. HilltopAds có khoảng cách 30 giây; Adsterra theo tần suất riêng.' : delivery && isPageClickPopunder(delivery) ? 'Khi bấm trên trang, có thể mở tab quảng cáo theo tần suất nhà cung cấp.' : 'Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).'}{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
+    {onClickAvailable&&!onClickOff&&<p data-ad="" className="text-xs leading-relaxed text-muted">{scopedBackground ? 'Khi bấm vùng nền, quảng cáo theo tần suất Adsterra; khi điều hướng, HilltopAds có khoảng cách 30 giây nếu được bật.' : adsterraConfigured&&directDelivery ? 'Khi bấm trên trang hoặc điều hướng, có thể mở tab quảng cáo. HilltopAds có khoảng cách 30 giây; Adsterra theo tần suất riêng.' : (adsterraConfigured || (delivery && isPageClickPopunder(delivery))) ? 'Khi bấm trên trang, có thể mở tab quảng cáo theo tần suất nhà cung cấp.' : 'Khi điều hướng, có thể mở tab quảng cáo (tối đa 1 lần / 30 giây).'}{' '}<button type="button" onClick={turnOffOnClick} className="underline underline-offset-2">Tắt mở tab</button></p>}
     {popup && popup.path === pathname && units.some(u => u.id === popup.unit.id) && <AdPopup unit={popup.unit} onClose={() => setPopup(null)} />}
   </>;
 }
