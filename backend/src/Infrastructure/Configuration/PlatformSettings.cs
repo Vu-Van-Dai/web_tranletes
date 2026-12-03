@@ -78,6 +78,7 @@ public sealed class PlatformSettings
                 DeletedComicRetention = Time(c, "DELETED_COMIC_RETENTION", TimeSpan.FromDays(30)),
                 JanitorInterval = Time(c, "JANITOR_INTERVAL", TimeSpan.FromHours(1)),
                 OutboxInterval = Time(c, "OUTBOX_INTERVAL", TimeSpan.FromSeconds(15)),
+                ScheduleInterval = Time(c, "SCHEDULE_INTERVAL", TimeSpan.FromSeconds(30)),
                 PublishUploadTimeout = Time(c, "PUBLISH_UPLOAD_TIMEOUT", TimeSpan.FromMinutes(2)),
             },
             R2 = new R2Settings
@@ -305,6 +306,9 @@ public sealed class ProcessingSettings
     public TimeSpan DeletedComicRetention { get; init; } = TimeSpan.FromDays(30);
     public TimeSpan JanitorInterval { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan OutboxInterval { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How often due scheduled chapters are looked for (publishing is at most this late).</summary>
+    public TimeSpan ScheduleInterval { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan PublishUploadTimeout { get; init; } = TimeSpan.FromMinutes(2);
 }
 

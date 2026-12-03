@@ -162,6 +162,11 @@ export const houseApi = {
   publish: (id: string) => request<HouseChapterDetail>(`/api/translation-house/chapters/${id}/publish`, { ...h, method: 'POST' }),
   unpublish: (id: string) => request<HouseChapterDetail>(`/api/translation-house/chapters/${id}/unpublish`, { ...h, method: 'POST' }),
   retry: (id: string) => request<JobSummary>(`/api/translation-house/chapters/${id}/retry`, { ...h, method: 'POST' }),
+  /** Publish automatically at `publishAt` (ISO); `null` cancels the schedule. */
+  schedule: (id: string, publishAt: string | null) =>
+    request<HouseChapterDetail>(`/api/translation-house/chapters/${id}/schedule`, { ...h, method: 'PUT', body: { publishAt } }),
+  scheduleMany: (comicId: string, items: { chapterId: string; publishAt: string | null }[]) =>
+    request<HouseChapterItem[]>(`/api/translation-house/comics/${comicId}/chapters/schedule`, { ...h, method: 'PUT', body: { items } }),
   jobs: () => request<ProcessingJobItem[]>('/api/translation-house/processing', h),
   uploadLimits: () => request<UploadLimits>('/api/translation-house/upload-limits', h),
   preview: (id: string, version: number) => request<VersionPreview>(`/api/translation-house/chapters/${id}/versions/${version}/preview`, h),

@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ExternalLink, Plus, Search, Send, Trash2, Upload } from 'lucide-react';
+import { CalendarClock, ExternalLink, Plus, Search, Send, Trash2, Upload } from 'lucide-react';
 import { paths } from '@/app/paths';
 import {
   Badge, Button, Checkbox, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Pagination, Select, Skeleton, Textarea, useToast,
@@ -18,6 +18,8 @@ import type { HouseComicDetail } from '@/types/api';
 import { applyServerErrors } from '@/utils/forms';
 import { chapterLabel, formatDate, timeAgo } from '@/utils/format';
 import { BulkUploadDialog } from './BulkUploadDialog';
+import { canSchedule } from './schedule';
+import { BulkScheduleDialog, ScheduleBadge } from './ScheduleDialogs';
 import { ChapterStatusBadge, isActiveJob, JobProgress } from './shared';
 
 const comicSchema = z.object({
@@ -153,7 +155,7 @@ export function HouseComicPage() {
   const chapters = useQuery({
     queryKey: [...key, 'chapters'],
     queryFn: () => houseApi.chapters(id),
-    refetchInterval: (q) => (q.state.data?.some((c) => isActiveJob(c.latestJob)) ? 2500 : false),
+    refetchInterval: (q) => (q.state.data?.some((c) => isActiveJob(c.latestJob)) ? 2500 : q.state.data?.some((c) => c.scheduledPublishAt) ? 30_000 : false),
   });
   useDocumentTitle(comic.data?.translatedTitle);
   const [editing, setEditing] = useState(false);
@@ -161,8 +163,11 @@ export function HouseComicPage() {
   const [newChapter, setNewChapter] = useState(false);
   const [bulk, setBulk] = useState(false);
   const [publishAll, setPublishAll] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const limits = useQuery({ queryKey: ['house', 'upload-limits'], queryFn: houseApi.uploadLimits, staleTime: Infinity, enabled: can('uploadChapters') });
-  const readyChapters = (chapters.data ?? []).filter((ch) => ch.readyVersion !== null && !isActiveJob(ch.latestJob));
+  // Scheduled chapters are left to their schedule: "publish all ready" must not release them early.
+  const readyChapters = (chapters.data ?? []).filter((ch) => ch.readyVersion !== null && !isActiveJob(ch.latestJob) && !ch.scheduledPublishAt);
+  const schedulable = (chapters.data ?? []).filter(canSchedule);
   const publishReady = useMutation({
     mutationFn: async () => {
       let ok = 0;
@@ -252,6 +257,9 @@ export function HouseComicPage() {
               {can('publishChapters') && readyChapters.length > 0 && (
                 <Button size="sm" variant="outline" icon={<Send className="h-4 w-4" />} onClick={() => setPublishAll(true)} data-testid="publish-all">Đăng {readyChapters.length} chương sẵn sàng</Button>
               )}
+              {can('publishChapters') && schedulable.length > 0 && (
+                <Button size="sm" variant="outline" icon={<CalendarClock className="h-4 w-4" />} onClick={() => setScheduling(true)} data-testid="bulk-schedule-open">Hẹn giờ đăng</Button>
+              )}
               {can('manageChapters') && can('uploadChapters') && (
                 <Button size="sm" variant="outline" icon={<Upload className="h-4 w-4" />} disabled={!limits.data} onClick={() => setBulk(true)} data-testid="bulk-upload-open">Tải nhiều chương</Button>
               )}
@@ -274,6 +282,7 @@ export function HouseComicPage() {
                         <div className="flex flex-wrap items-center gap-1">
                           <ChapterStatusBadge status={ch.status} />
                           {ch.readyVersion && ch.status === 'published' && <Badge tone="accent">Có bản mới v{ch.readyVersion}</Badge>}
+                          <ScheduleBadge at={ch.scheduledPublishAt} error={ch.scheduleError} />
                         </div>
                       ),
                     },
@@ -295,6 +304,10 @@ export function HouseComicPage() {
       {bulk && limits.data && (
         <BulkUploadDialog comicId={id} chapters={chapters.data ?? []} limits={limits.data}
           onClose={() => { setBulk(false); queryClient.invalidateQueries({ queryKey: key }); }} />
+      )}
+      {scheduling && (
+        <BulkScheduleDialog comicId={id} chapters={chapters.data ?? []} onClose={() => setScheduling(false)}
+          onSaved={() => { setScheduling(false); queryClient.invalidateQueries({ queryKey: key }); }} />
       )}
       <ConfirmDialog open={publishAll} title="Đăng các chương sẵn sàng" confirmLabel="Đăng tất cả" loading={publishReady.isPending}
         message={<>Đăng {readyChapters.length} chương đã xử lý xong ({readyChapters.map((ch) => chapterLabel(ch.number)).join(', ')}). Chương đã đăng sẽ được thay bằng phiên bản mới.</>}

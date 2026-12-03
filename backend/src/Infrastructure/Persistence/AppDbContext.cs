@@ -244,6 +244,8 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.HasOne<ChapterPackage>().WithMany().HasForeignKey(x => x.PublishedPackageId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => new { x.ComicId, x.ChapterNumber }).IsUnique();
             e.HasIndex(x => new { x.ComicId, x.Status });
+            e.Property(x => x.ScheduleError).HasMaxLength(Chapter.ScheduleErrorMaxLength);
+            e.HasIndex(x => x.ScheduledPublishAt).HasFilter("scheduled_publish_at IS NOT NULL");
             e.Ignore(x => x.IsPublished);
             e.Ignore(x => x.CanDelete);
 

@@ -67,6 +67,8 @@ House endpoints accept an optional `X-House-Id` header that **selects among the 
 | GET | `/translation-house/chapters/{id}/versions/{v}/preview` → pages `[{n,w,h,size,sourceName}]`, sha256, `canPublish` (ready/published versions only) | any member |
 | GET | `/translation-house/chapters/{id}/versions/{v}/package` → the private CPK1 package (`Cache-Control: private, no-store`, never via CDN) | any member |
 | POST | `/translation-house/chapters/{id}/publish`, `/unpublish` | `publishChapters` |
+| PUT | `/translation-house/chapters/{id}/schedule` `{publishAt}` (ISO time, future, ≤ 1 year; `null` cancels) → chapter detail with `scheduledPublishAt`, `scheduleError`, `actions.canSchedule` | `publishChapters` |
+| PUT | `/translation-house/comics/{id}/chapters/schedule` `{items:[{chapterId, publishAt}]}` (≤ 500, all-or-nothing; `publishAt: null` clears) → chapter list | `publishChapters` |
 
 ## Infrastructure
 | Method | Path | Notes |

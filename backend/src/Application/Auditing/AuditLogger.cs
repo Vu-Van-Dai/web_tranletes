@@ -60,6 +60,9 @@ public static class AuditActions
     public const string ChapterPublished = "chapter.published";
     public const string ChapterUnpublished = "chapter.unpublished";
     public const string ChapterRetried = "chapter.retried";
+    public const string ChapterScheduled = "chapter.scheduled";
+    public const string ChapterScheduleCanceled = "chapter.schedule_canceled";
+    public const string ChapterScheduleFailed = "chapter.schedule_failed";
     public const string SettingsUpdated = "settings.updated";
     public const string AdsUpdated = "settings.ads_updated";
     public const string CrossTenantDenied = "security.cross_tenant_denied";

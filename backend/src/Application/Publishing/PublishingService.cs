@@ -10,6 +10,17 @@ using Microsoft.Extensions.Logging;
 
 namespace ComicPlatform.Application.Publishing;
 
+public enum ScheduledPublishOutcome
+{
+    /// <summary>No schedule, or its time has not come (e.g. changed since the scheduler looked).</summary>
+    NotDue,
+
+    /// <summary>Due, but no processed version exists yet: try again later.</summary>
+    Waiting,
+
+    Published,
+}
+
 public sealed class PublishingOptions
 {
     public long MaxUploadSize { get; init; }
@@ -133,14 +144,64 @@ public sealed class PublishingService(
     {
         var chapter = await guard.GetChapterAsync(chapterId, ct);
         await EnsureNoActiveJobAsync(chapterId, ct);
+        await PublishLatestReadyAsync(chapter, scheduledBy: null, ct);
+        return await chapters.GetAsync(chapterId, ct);
+    }
 
+    /// <summary>
+    /// Publishes a chapter whose scheduled time has come. Runs in a scheduler scope whose tenant context is the
+    /// chapter's house. Returns <see cref="ScheduledPublishOutcome.Waiting"/> while there is nothing processed
+    /// to publish yet (upload pending, processing, or failed and awaiting a retry): the schedule is kept.
+    /// </summary>
+    public async Task<ScheduledPublishOutcome> PublishScheduledAsync(Guid chapterId, CancellationToken ct)
+    {
+        var chapter = await guard.GetChapterAsync(chapterId, ct);
+        if (chapter.ScheduledPublishAt is not { } at || at > clock.GetUtcNow())
+        {
+            return ScheduledPublishOutcome.NotDue;
+        }
+
+        var jobActive = await db.ProcessingJobs.AnyAsync(j => j.ChapterId == chapterId && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), ct);
+        if (jobActive || await FindPublishableAsync(chapter, ct) is null)
+        {
+            return ScheduledPublishOutcome.Waiting;
+        }
+
+        await PublishLatestReadyAsync(chapter, scheduledBy: chapter.ScheduledById ?? Guid.Empty, ct);
+        return ScheduledPublishOutcome.Published;
+    }
+
+    /// <summary>Gives up a schedule that cannot be carried out (in a fresh scope, after a failed attempt).</summary>
+    public async Task AbandonScheduleAsync(Guid chapterId, string reason, CancellationToken ct)
+    {
+        var chapter = await guard.GetChapterAsync(chapterId, ct);
+        if (chapter.ScheduledPublishAt is null)
+        {
+            return;
+        }
+
+        chapter.AbandonSchedule(reason, clock.GetUtcNow());
+        audit.Add(AuditActions.ChapterScheduleFailed, "chapter", chapter.Id, tenant.HouseId, new { reason }, success: false);
+        await db.SaveChangesAsync(ct);
+        logger.LogWarning("Scheduled publish of chapter {ChapterId} abandoned: {Reason}", chapterId, reason);
+    }
+
+    private async Task<ChapterPackage?> FindPublishableAsync(Chapter chapter, CancellationToken ct)
+    {
         var publishedVersion = chapter.PublishedPackageId is null
             ? null
             : await db.ChapterPackages.Where(p => p.Id == chapter.PublishedPackageId).Select(p => (int?)p.Version).FirstOrDefaultAsync(ct);
-        var package = await db.ChapterPackages
-            .Where(p => p.ChapterId == chapterId && p.Status == PackageStatus.Ready && (publishedVersion == null || p.Version > publishedVersion))
+        return await db.ChapterPackages
+            .Where(p => p.ChapterId == chapter.Id && p.Status == PackageStatus.Ready && (publishedVersion == null || p.Version > publishedVersion))
             .OrderByDescending(p => p.Version)
-            .FirstOrDefaultAsync(ct)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <param name="scheduledBy">Who scheduled the publish, or null for a publish requested now.</param>
+    private async Task PublishLatestReadyAsync(Chapter chapter, Guid? scheduledBy, CancellationToken ct)
+    {
+        var chapterId = chapter.Id;
+        var package = await FindPublishableAsync(chapter, ct)
             ?? throw Errors.Conflict("chapter_not_ready", "Chương chưa có bản đã xử lý xong để đăng.");
 
         await using (await locks.AcquireAsync(LockKey(package.Id), ct))
@@ -168,7 +229,9 @@ public sealed class PublishingService(
             package.MarkPublished(now);
             chapter.Publish(package.Id, package.PageCount, now);
             await stats.RecomputeAsync(chapter.Comic!, ct);
-            audit.Add(AuditActions.ChapterPublished, "chapter", chapter.Id, tenant.HouseId, new { package.Version, superseded = previous?.Version });
+            audit.Add(AuditActions.ChapterPublished, "chapter", chapter.Id, tenant.HouseId, scheduledBy is null
+                ? new { package.Version, superseded = previous?.Version }
+                : (object)new { package.Version, superseded = previous?.Version, scheduledBy });
             await db.SaveChangesAsync(ct);
 
             if (previous is not null)
@@ -177,8 +240,7 @@ public sealed class PublishingService(
             }
         }
 
-        logger.LogInformation("Chapter {ChapterId} published (package v{Version})", chapterId, package.Version);
-        return await chapters.GetAsync(chapterId, ct);
+        logger.LogInformation("Chapter {ChapterId} published (package v{Version}){Scheduled}", chapterId, package.Version, scheduledBy is null ? "" : " on schedule");
     }
 
     public async Task<HouseChapterDetail> UnpublishAsync(Guid chapterId, CancellationToken ct)

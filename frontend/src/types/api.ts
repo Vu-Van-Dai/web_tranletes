@@ -369,6 +369,10 @@ export interface HouseChapterItem {
   publishedVersion: number | null;
   readyVersion: number | null;
   latestJob: JobSummary | null;
+  /** Automatic publish time (ISO), if scheduled. */
+  scheduledPublishAt: string | null;
+  /** Why the last scheduled publish was dropped. */
+  scheduleError: string | null;
 }
 
 export interface PackageVersion {
@@ -397,7 +401,9 @@ export interface HouseChapterDetail {
   readyVersion: number | null;
   versions: PackageVersion[];
   latestJob: JobSummary | null;
-  actions: { canUpload: boolean; canPublish: boolean; canUnpublish: boolean; canRetry: boolean; canDelete: boolean };
+  scheduledPublishAt: string | null;
+  scheduleError: string | null;
+  actions: { canUpload: boolean; canPublish: boolean; canUnpublish: boolean; canRetry: boolean; canDelete: boolean; canSchedule: boolean };
 }
 
 export interface ProcessingJobItem {

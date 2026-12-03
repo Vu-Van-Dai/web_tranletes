@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Eye, RotateCcw, ScanSearch, Send, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Eye, RotateCcw, ScanSearch, Send, Trash2, Undo2 } from 'lucide-react';
 import { paths } from '@/app/paths';
 import { Badge, Button, ConfirmDialog, DataTable, Dropzone, ErrorState, Field, Input, Modal, PageHeader, ProgressBar, Skeleton, useToast } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -10,6 +10,7 @@ import { useDocumentTitle } from '@/hooks/useTheme';
 import { chapterLabel, formatBytes, formatDateTime, timeAgo } from '@/utils/format';
 import { ChapterStatusBadge, isActiveJob, JobProgress, JobStatusBadge } from './shared';
 import { PromoImagesPicker, promoParts, usePromos } from './PromoImages';
+import { ScheduleBadge, ScheduleChapterDialog } from './ScheduleDialogs';
 import { UploadCheckDialog } from './UploadCheckDialog';
 
 export function HouseChapterPage() {
@@ -22,7 +23,8 @@ export function HouseChapterPage() {
   const chapter = useQuery({
     queryKey: key,
     queryFn: () => houseApi.chapter(id),
-    refetchInterval: (q) => (isActiveJob(q.state.data?.latestJob) ? 1500 : false),
+    // While a publish time is pending, refresh now and then so the page shows when it went out.
+    refetchInterval: (q) => (isActiveJob(q.state.data?.latestJob) ? 1500 : q.state.data?.scheduledPublishAt ? 30_000 : false),
   });
   const c = chapter.data;
   useDocumentTitle(c ? `${c.comicTitle} – ${chapterLabel(c.number)}` : 'Chương');
@@ -32,6 +34,7 @@ export function HouseChapterPage() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<'publish' | 'unpublish' | 'delete' | null>(null);
   const [editing, setEditing] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const promos = usePromos();
   const refresh = () => {
@@ -89,7 +92,7 @@ export function HouseChapterPage() {
       </Link>
       <PageHeader
         title={chapterLabel(c.number, c.title)}
-        description={<span className="flex flex-wrap items-center gap-2"><ChapterStatusBadge status={c.status} />{c.publishedVersion && <span>Đang đăng phiên bản v{c.publishedVersion}</span>}{c.pageCount > 0 && <span>· {c.pageCount} trang</span>}</span>}
+        description={<span className="flex flex-wrap items-center gap-2"><ChapterStatusBadge status={c.status} /><ScheduleBadge at={c.scheduledPublishAt} />{c.publishedVersion && <span>Đang đăng phiên bản v{c.publishedVersion}</span>}{c.pageCount > 0 && <span>· {c.pageCount} trang</span>}</span>}
         actions={
           <>
             {c.status === 'published' && <Button variant="outline" icon={<Eye className="h-4 w-4" />} onClick={() => window.open(paths.read(c.id), '_blank')}>Xem</Button>}
@@ -103,12 +106,33 @@ export function HouseChapterPage() {
                 {c.status === 'published' ? `Đăng bản v${c.readyVersion}` : 'Đăng chương'}
               </Button>
             )}
+            {can('publishChapters') && c.actions.canSchedule && (
+              <Button variant="outline" icon={<CalendarClock className="h-4 w-4" />} onClick={() => setScheduling(true)} data-testid="schedule">
+                {c.scheduledPublishAt ? 'Đổi giờ đăng' : 'Hẹn giờ đăng'}
+              </Button>
+            )}
             {can('publishChapters') && c.actions.canUnpublish && <Button variant="outline" icon={<Undo2 className="h-4 w-4" />} onClick={() => setConfirm('unpublish')} data-testid="unpublish">Gỡ chương</Button>}
             {can('manageChapters') && <Button variant="ghost" onClick={() => setEditing(true)}>Sửa</Button>}
             {can('manageChapters') && c.actions.canDelete && <Button variant="ghost" className="text-danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirm('delete')}>Xoá</Button>}
           </>
         }
       />
+
+      {c.scheduledPublishAt && (
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl bg-accent-soft p-3 text-sm" data-testid="schedule-notice">
+          <CalendarClock className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+          <span className="flex-1">
+            Chương sẽ tự động được đăng lúc <strong>{formatDateTime(c.scheduledPublishAt)}</strong>
+            {c.readyVersion === null && ' — nếu khi đó chưa xử lý xong, chương sẽ được đăng ngay khi xử lý xong'}.
+          </span>
+          {can('publishChapters') && <Button size="sm" variant="outline" onClick={() => setScheduling(true)}>Đổi giờ / huỷ</Button>}
+        </div>
+      )}
+      {!c.scheduledPublishAt && c.scheduleError && (
+        <div className="mb-6 rounded-xl bg-danger-soft p-3 text-sm text-danger" role="alert" data-testid="schedule-error">
+          Không đăng được theo lịch hẹn: {c.scheduleError}
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card space-y-4 p-5">
@@ -210,6 +234,10 @@ export function HouseChapterPage() {
           }}
         />
       )}
+      {scheduling && (
+        <ScheduleChapterDialog chapter={c} onClose={() => setScheduling(false)}
+          onSaved={(saved) => { setScheduling(false); queryClient.setQueryData(key, saved); refresh(); }} />
+      )}
       {editing && <EditChapterDialog id={id} number={c.number} title={c.title} onClose={() => { setEditing(false); refresh(); }} />}
       <ConfirmDialog
         open={confirm !== null}
@@ -218,7 +246,7 @@ export function HouseChapterPage() {
         title={{ publish: 'Đăng chương', unpublish: 'Gỡ chương', delete: 'Xoá chương' }[confirm ?? 'publish']}
         confirmLabel={{ publish: 'Đăng ngay', unpublish: 'Gỡ chương', delete: 'Xoá vĩnh viễn' }[confirm ?? 'publish']}
         message={{
-          publish: `Bản v${c.readyVersion} sẽ được đưa lên kho lưu trữ và hiển thị cho mọi người đọc. Nếu chưa kiểm tra, hãy bấm “Xem trước” trước khi đăng.`,
+          publish: `Bản v${c.readyVersion} sẽ được đưa lên kho lưu trữ và hiển thị cho mọi người đọc. Nếu chưa kiểm tra, hãy bấm “Xem trước” trước khi đăng.${c.scheduledPublishAt ? ' Lịch hẹn đăng sẽ được huỷ.' : ''}`,
           unpublish: 'Người đọc sẽ không xem được chương này nữa. Bạn có thể đăng lại bất cứ lúc nào.',
           delete: 'Chương và các phiên bản sẽ bị xoá vĩnh viễn.',
         }[confirm ?? 'publish']}

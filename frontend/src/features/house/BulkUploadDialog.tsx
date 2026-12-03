@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FilePlus2, Upload } from 'lucide-react';
-import { Badge, Button, Checkbox, Input, Modal, ProgressBar, useToast } from '@/components/ui';
+import { Badge, Button, Field, Input, Modal, ProgressBar, Select, useToast } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { ApiError } from '@/services/http';
 import { houseApi } from '@/services/api';
 import type { HouseChapterItem } from '@/types/api';
-import { cn, formatBytes } from '@/utils/format';
+import { cn, formatBytes, formatDateTime } from '@/utils/format';
 import { PromoImagesPicker, promoParts, usePromos } from './PromoImages';
+import { defaultSeries, planSeries, seriesProblem, useNow, type Series } from './schedule';
+import { SeriesFields } from './ScheduleDialogs';
 import { planArchive, readZipEntries, type UploadLimits } from './zipInspect';
 
-type RowStatus = 'checking' | 'ready' | 'invalid' | 'creating' | 'uploading' | 'processing' | 'done' | 'published' | 'error' | 'skipped';
+type RowStatus = 'checking' | 'ready' | 'invalid' | 'creating' | 'uploading' | 'processing' | 'done' | 'published' | 'scheduled' | 'error' | 'skipped';
+
+/** What happens to each chapter once uploaded. */
+type AfterUpload = 'none' | 'publish' | 'schedule';
 
 interface Row {
   key: string;
@@ -32,6 +37,7 @@ const statusLabel: Record<RowStatus, string> = {
   processing: 'Đang xử lý',
   done: 'Đã tải lên',
   published: 'Đã đăng',
+  scheduled: 'Đã hẹn giờ',
   error: 'Lỗi',
   skipped: 'Bỏ qua',
 };
@@ -42,6 +48,7 @@ const statusTone: Partial<Record<RowStatus, 'neutral' | 'accent' | 'success' | '
   error: 'danger',
   done: 'success',
   published: 'success',
+  scheduled: 'accent',
   processing: 'warn',
   uploading: 'warn',
 };
@@ -59,7 +66,8 @@ export function chapterNumberFromName(name: string): number | null {
 /**
  * Uploads many chapters of one comic in one go: chapter numbers are read from the file names (editable),
  * missing chapters are created, existing ones get a new version, and the same promotional images are added
- * to every chapter. Optionally publishes each chapter as soon as it is processed.
+ * to every chapter. Optionally publishes each chapter as soon as it is processed (window kept open), or schedules
+ * them as a release series that the server publishes on its own.
  */
 export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comicId: string; chapters: HouseChapterItem[]; limits: UploadLimits; onClose: () => void }) {
   const toast = useToast();
@@ -68,7 +76,10 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
   const promos = usePromos();
   const [rows, setRows] = useState<Row[]>([]);
   const [running, setRunning] = useState(false);
-  const [autoPublish, setAutoPublish] = useState(false);
+  const [after, setAfter] = useState<AfterUpload>('none');
+  const [series, setSeries] = useState<Series>(defaultSeries);
+  const autoPublish = after === 'publish';
+  const now = useNow();
   const input = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const update = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -110,11 +121,18 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
   };
 
   const queue = rows.filter((r) => r.status === 'ready' && !numberProblem(r, rows));
+  // Release order follows the chapter numbers, whatever order the files were picked in.
+  const releaseOrder = [...queue].sort((a, b) => Number(a.number) - Number(b.number));
+  const plan = after === 'schedule' ? planSeries(releaseOrder.length, series) : null;
+  const plannedAt = new Map(releaseOrder.map((r, i) => [r.key, plan?.[i]]));
+  const scheduleProblem = after === 'schedule' && queue.length > 0 ? seriesProblem(series, now) : null;
 
   const start = async () => {
     setRunning(true);
     abort.current = new AbortController();
     const uploaded: { key: string; chapterId: string }[] = [];
+    const times = new Map(plannedAt); // fixed at start: editing the form meanwhile changes nothing
+    let scheduled = 0;
     try {
       for (const row of queue) {
         if (abort.current.signal.aborted) break;
@@ -129,6 +147,18 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
           await houseApi.upload(chapterId, row.file, (f) => update(row.key, { progress: f }), abort.current.signal, promoParts(promos));
           update(row.key, { status: autoPublish ? 'processing' : 'done', progress: 1 });
           uploaded.push({ key: row.key, chapterId });
+          const at = times.get(row.key);
+          if (after === 'schedule' && at) {
+            // A slot that passed during a long upload publishes as soon as processing ends.
+            const publishAt = new Date(Math.max(at.getTime(), Date.now() + 5_000));
+            try {
+              await houseApi.schedule(chapterId, publishAt.toISOString());
+              update(row.key, { status: 'scheduled', message: null });
+              scheduled++;
+            } catch (e) {
+              update(row.key, { message: e instanceof ApiError ? `Chưa hẹn giờ: ${e.message}` : 'Chưa hẹn giờ được.' });
+            }
+          }
         } catch (e) {
           if ((e as Error).name === 'AbortError') {
             update(row.key, { status: 'ready', progress: 0 });
@@ -139,7 +169,7 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
       }
       queryClient.invalidateQueries({ queryKey: ['house', currentHouse?.houseId, 'comic', comicId] });
       if (autoPublish && uploaded.length > 0) await publishWhenProcessed(uploaded);
-      toast.success(`Đã tải lên ${uploaded.length} chương.`);
+      toast.success(after === 'schedule' ? `Đã tải lên ${uploaded.length} chương, hẹn giờ ${scheduled} chương.` : `Đã tải lên ${uploaded.length} chương.`);
     } finally {
       setRunning(false);
       queryClient.invalidateQueries({ queryKey: ['house', currentHouse?.houseId, 'comic', comicId] });
@@ -187,7 +217,7 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
           ) : (
             <Button variant="outline" onClick={onClose}>Đóng</Button>
           )}
-          <Button icon={<Upload className="h-4 w-4" />} loading={running} disabled={running || queue.length === 0} onClick={start} data-testid="bulk-start">
+          <Button icon={<Upload className="h-4 w-4" />} loading={running} disabled={running || queue.length === 0 || !!scheduleProblem} onClick={start} data-testid="bulk-start">
             Tải lên {queue.length} chương
           </Button>
         </>
@@ -202,8 +232,25 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
             onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
         </div>
         {can('publishChapters') && (
-          <Checkbox label="Tự động đăng khi xử lý xong" description="Giữ cửa sổ này mở cho đến khi tất cả chương được đăng." checked={autoPublish} disabled={running}
-            onChange={(e) => setAutoPublish(e.target.checked)} />
+          <div className="space-y-3 rounded-2xl border border-line p-3">
+            <Field label="Sau khi tải lên">
+              {(id) => (
+                <Select id={id} value={after} disabled={running} onChange={(e) => setAfter(e.target.value as AfterUpload)} data-testid="bulk-after">
+                  <option value="none">Chưa đăng (tự đăng sau)</option>
+                  <option value="publish">Đăng ngay khi xử lý xong (giữ cửa sổ này mở)</option>
+                  <option value="schedule">Hẹn giờ đăng lần lượt (có thể đóng cửa sổ sau khi tải xong)</option>
+                </Select>
+              )}
+            </Field>
+            {after === 'schedule' && (
+              <>
+                <SeriesFields value={series} onChange={setSeries} disabled={running} />
+                <p className={cn('text-xs', scheduleProblem ? 'text-danger' : 'text-muted')}>
+                  {scheduleProblem ?? 'Chương được đăng theo thứ tự số chương; máy chủ tự đăng đúng giờ. Chương chưa xử lý xong khi đến giờ sẽ được đăng ngay khi xử lý xong.'}
+                </p>
+              </>
+            )}
+          </div>
         )}
 
         {rows.length > 0 && (
@@ -219,6 +266,7 @@ export function BulkUploadDialog({ comicId, chapters, limits, onClose }: { comic
                       {formatBytes(row.file.size)}
                       {row.pages !== null && ` · ${row.pages} trang${promos.length ? ` + ${promos.length} ảnh quảng bá` : ''}`}
                       {existing && row.status === 'ready' && ' · chương đã có → tạo phiên bản mới'}
+                      {after === 'schedule' && plannedAt.get(row.key) && ['ready', 'creating', 'uploading'].includes(row.status) && ` · đăng lúc ${formatDateTime(plannedAt.get(row.key)!.toISOString())}`}
                     </p>
                     {(row.message || problem) && <p className={cn('text-xs', row.status === 'done' ? 'text-warn' : 'text-danger')}>{problem ?? row.message}</p>}
                     {row.status === 'uploading' && <ProgressBar value={row.progress} label="Đang tải lên" />}

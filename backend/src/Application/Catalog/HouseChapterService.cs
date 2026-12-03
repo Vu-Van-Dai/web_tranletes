@@ -41,7 +41,7 @@ public sealed class HouseChapterService(
             var readyVersion = pkgs.Where(p => p.Status == PackageStatus.Ready && (publishedVersion is null || p.Version > publishedVersion))
                 .Select(p => (int?)p.Version).Max();
             return new HouseChapterListItem(ch.Id, ApiText.ChapterNumber(ch.ChapterNumber), ch.Title, ApiText.Enum(ch.Status), ch.PageCount,
-                ch.PublishedAt, ch.UpdatedAt, publishedVersion, readyVersion, jobs.GetValueOrDefault(ch.Id));
+                ch.PublishedAt, ch.UpdatedAt, publishedVersion, readyVersion, jobs.GetValueOrDefault(ch.Id), ch.ScheduledPublishAt, ch.ScheduleError);
         }).ToList();
     }
 
@@ -77,11 +77,125 @@ public sealed class HouseChapterService(
             CanPublish: !jobActive && readyVersion is not null,
             CanUnpublish: chapter.Status == ChapterStatus.Published,
             CanRetry: !jobActive && latestJob is { Status: "failed" },
-            CanDelete: !jobActive && chapter.CanDelete);
+            CanDelete: !jobActive && chapter.CanDelete,
+            CanSchedule: CanSchedule(chapter.Status, readyVersion, jobActive));
 
         return new HouseChapterDetail(chapter.Id, chapter.ComicId, chapter.Comic!.TranslatedTitle, ApiText.ChapterNumber(chapter.ChapterNumber), chapter.Title,
             ApiText.Enum(chapter.Status), chapter.PageCount, chapter.PublishedAt, chapter.CreatedAt, chapter.UpdatedAt,
-            publishedVersion, readyVersion, versions, latestJob, actions);
+            publishedVersion, readyVersion, versions, latestJob, chapter.ScheduledPublishAt, chapter.ScheduleError, actions);
+    }
+
+    /// <summary>
+    /// A schedule needs something to publish later: any chapter that is not public yet (even a draft whose
+    /// archive will be uploaded afterwards), or a public chapter whose newer version is ready or processing.
+    /// </summary>
+    private static bool CanSchedule(ChapterStatus status, int? readyVersion, bool jobActive) =>
+        status != ChapterStatus.Published || readyVersion is not null || jobActive;
+
+    public async Task<HouseChapterDetail> ScheduleAsync(Guid chapterId, ScheduleChapterRequest request, CancellationToken ct)
+    {
+        var chapter = await guard.GetChapterAsync(chapterId, ct);
+        var now = clock.GetUtcNow();
+        if (request.PublishAt is null)
+        {
+            if (chapter.ScheduledPublishAt is not null)
+            {
+                chapter.CancelSchedule(now);
+                audit.Add(AuditActions.ChapterScheduleCanceled, "chapter", chapter.Id, tenant.HouseId);
+                await db.SaveChangesAsync(ct);
+            }
+
+            return await GetAsync(chapterId, ct);
+        }
+
+        var publishAt = ValidatePublishAt("publishAt", request.PublishAt.Value, now);
+        var detail = await GetAsync(chapterId, ct);
+        if (!detail.Actions.CanSchedule)
+        {
+            throw Errors.Conflict("nothing_to_schedule", "Chương đã được đăng và không có phiên bản mới để hẹn giờ đăng.");
+        }
+
+        chapter.SchedulePublish(publishAt, tenant.UserId, now);
+        audit.Add(AuditActions.ChapterScheduled, "chapter", chapter.Id, tenant.HouseId, new { publishAt });
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Chapter {ChapterId} scheduled for {PublishAt}", chapterId, publishAt);
+        return await GetAsync(chapterId, ct);
+    }
+
+    public const int MaxScheduleBatch = 500;
+
+    public async Task<IReadOnlyList<HouseChapterListItem>> ScheduleManyAsync(Guid comicId, ScheduleChaptersRequest request, CancellationToken ct)
+    {
+        var comic = await guard.GetComicAsync(comicId, ct);
+        var items = request.Items ?? [];
+        if (items.Count == 0 || items.Count > MaxScheduleBatch)
+        {
+            throw Errors.Field("items", $"Chọn từ 1 đến {MaxScheduleBatch} chương.");
+        }
+
+        if (items.Select(i => i.ChapterId).Distinct().Count() != items.Count)
+        {
+            throw Errors.Field("items", "Mỗi chương chỉ được xuất hiện một lần.");
+        }
+
+        var now = clock.GetUtcNow();
+        var current = (await ListAsync(comic.Id, ct)).ToDictionary(c => c.Id);
+        var v = new Validator();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            if (!current.TryGetValue(item.ChapterId, out var info))
+            {
+                throw Errors.NotFound("Chương");
+            }
+
+            if (item.PublishAt is { } at)
+            {
+                var label = ApiText.ChapterNumber(info.Number);
+                v.Must(at >= now - PastTolerance, $"items[{i}].publishAt", $"Chương {label}: thời gian đăng đã qua.");
+                v.Must(at <= now + MaxScheduleAhead, $"items[{i}].publishAt", $"Chương {label}: chỉ hẹn giờ trong vòng 1 năm.");
+                var jobActive = info.LatestJob is { Status: "queued" or "running" };
+                var status = Enum.Parse<ChapterStatus>(info.Status, ignoreCase: true);
+                v.Must(CanSchedule(status, info.ReadyVersion, jobActive), $"items[{i}].publishAt", $"Chương {label} đã được đăng và không có phiên bản mới.");
+            }
+        }
+
+        v.ThrowIfInvalid();
+
+        var ids = items.Select(i => i.ChapterId).ToList();
+        var chapters = await db.Chapters.Where(ch => ch.ComicId == comic.Id && ids.Contains(ch.Id)).ToDictionaryAsync(ch => ch.Id, ct);
+        var scheduled = 0;
+        foreach (var item in items)
+        {
+            var chapter = chapters[item.ChapterId];
+            if (item.PublishAt is { } at)
+            {
+                chapter.SchedulePublish(at.ToUniversalTime(), tenant.UserId, now);
+                scheduled++;
+            }
+            else if (chapter.ScheduledPublishAt is not null)
+            {
+                chapter.CancelSchedule(now);
+            }
+        }
+
+        audit.Add(AuditActions.ChapterScheduled, "comic", comic.Id, tenant.HouseId, new { scheduled, canceled = items.Count - scheduled });
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Comic {ComicId}: {Scheduled} chapter(s) scheduled, {Canceled} schedule(s) cleared", comic.Id, scheduled, items.Count - scheduled);
+        return await ListAsync(comic.Id, ct);
+    }
+
+    /// <summary>Clock skew allowed between the browser and the server for "now".</summary>
+    private static readonly TimeSpan PastTolerance = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan MaxScheduleAhead = TimeSpan.FromDays(366);
+
+    private static DateTimeOffset ValidatePublishAt(string field, DateTimeOffset at, DateTimeOffset now)
+    {
+        var v = new Validator();
+        v.Must(at >= now - PastTolerance, field, "Thời gian đăng phải ở tương lai.");
+        v.Must(at <= now + MaxScheduleAhead, field, "Chỉ có thể hẹn giờ đăng trong vòng 1 năm.");
+        v.ThrowIfInvalid();
+        return at.ToUniversalTime();
     }
 
     /// <summary>
