@@ -131,6 +131,48 @@ public class ChapterStateMachineTests
         chapter.RetryProcessing(Now);
         Assert.Equal(ChapterStatus.Processing, chapter.Status);
     }
+
+    [Fact]
+    public void Publishing_clears_the_schedule_and_its_error()
+    {
+        var chapter = new Chapter(Guid.NewGuid(), 1, null, Now);
+        var user = Guid.NewGuid();
+        chapter.SchedulePublish(Now.AddDays(1), user, Now);
+        Assert.Equal(Now.AddDays(1), chapter.ScheduledPublishAt);
+        Assert.Equal(user, chapter.ScheduledById);
+
+        chapter.AbandonSchedule("boom", Now);
+        Assert.Null(chapter.ScheduledPublishAt);
+        Assert.Equal("boom", chapter.ScheduleError);
+
+        // Rescheduling forgets the previous failure.
+        chapter.SchedulePublish(Now.AddDays(2), user, Now);
+        Assert.Null(chapter.ScheduleError);
+
+        chapter.BeginProcessing(Now);
+        chapter.CompleteProcessing(Now);
+        chapter.Publish(Guid.NewGuid(), 5, Now);
+        Assert.Null(chapter.ScheduledPublishAt);
+        Assert.Null(chapter.ScheduledById);
+    }
+
+    [Fact]
+    public void Unpublishing_drops_a_pending_schedule_and_long_errors_are_truncated()
+    {
+        var chapter = new Chapter(Guid.NewGuid(), 1, null, Now);
+        chapter.BeginProcessing(Now);
+        chapter.CompleteProcessing(Now);
+        chapter.Publish(Guid.NewGuid(), 5, Now);
+        chapter.BeginProcessing(Now); // v2 processing, scheduled to replace v1
+        chapter.SchedulePublish(Now.AddHours(3), null, Now);
+
+        chapter.Unpublish(Now);
+        Assert.Null(chapter.ScheduledPublishAt);
+
+        chapter.SchedulePublish(Now.AddHours(3), null, Now);
+        chapter.AbandonSchedule(new string('x', 1000), Now);
+        Assert.Equal(Chapter.ScheduleErrorMaxLength, chapter.ScheduleError!.Length);
+    }
 }
 
 public class PermissionTests

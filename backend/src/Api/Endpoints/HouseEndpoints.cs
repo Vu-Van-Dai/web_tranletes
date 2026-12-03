@@ -140,6 +140,10 @@ public static class HouseEndpoints
             .WithRequestTimeout("publish");
         house.MapPost("/chapters/{id:guid}/unpublish", async (Guid id, PublishingService s, CancellationToken ct) => Results.Ok(await s.UnpublishAsync(id, ct)))
             .RequirePermission(HousePermissions.PublishChapters);
+        house.MapPut("/chapters/{id:guid}/schedule", async (Guid id, ScheduleChapterRequest request, HouseChapterService s, CancellationToken ct) =>
+            Results.Ok(await s.ScheduleAsync(id, request, ct))).RequirePermission(HousePermissions.PublishChapters);
+        house.MapPut("/comics/{id:guid}/chapters/schedule", async (Guid id, ScheduleChaptersRequest request, HouseChapterService s, CancellationToken ct) =>
+            Results.Ok(await s.ScheduleManyAsync(id, request, ct))).RequirePermission(HousePermissions.PublishChapters);
         house.MapPost("/chapters/{id:guid}/retry", async (Guid id, PublishingService s, CancellationToken ct) => Results.Ok(await s.RetryAsync(id, ct)))
             .RequirePermission(HousePermissions.UploadChapters);
 

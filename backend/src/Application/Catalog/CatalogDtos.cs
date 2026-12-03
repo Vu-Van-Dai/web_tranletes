@@ -174,7 +174,9 @@ public sealed record HouseChapterListItem(
     DateTimeOffset UpdatedAt,
     int? PublishedVersion,
     int? ReadyVersion,
-    JobSummary? LatestJob);
+    JobSummary? LatestJob,
+    DateTimeOffset? ScheduledPublishAt,
+    string? ScheduleError);
 
 public sealed record HouseChapterDetail(
     Guid Id,
@@ -191,6 +193,8 @@ public sealed record HouseChapterDetail(
     int? ReadyVersion,
     IReadOnlyList<PackageVersionDto> Versions,
     JobSummary? LatestJob,
+    DateTimeOffset? ScheduledPublishAt,
+    string? ScheduleError,
     ChapterActions Actions);
 
 public sealed record VersionPreviewPage(int N, int W, int H, long Size, string? SourceName);
@@ -210,7 +214,15 @@ public sealed record VersionPreviewDto(
     bool CanPublish,
     IReadOnlyList<VersionPreviewPage> Pages);
 
-public sealed record ChapterActions(bool CanUpload, bool CanPublish, bool CanUnpublish, bool CanRetry, bool CanDelete);
+public sealed record ChapterActions(bool CanUpload, bool CanPublish, bool CanUnpublish, bool CanRetry, bool CanDelete, bool CanSchedule);
+
+/// <summary>Publish time for a chapter; <c>null</c> cancels its schedule.</summary>
+public sealed record ScheduleChapterRequest(DateTimeOffset? PublishAt);
+
+public sealed record ScheduleChaptersItem(Guid ChapterId, DateTimeOffset? PublishAt);
+
+/// <summary>Sets (or clears) the publish time of several chapters of one comic in one transaction.</summary>
+public sealed record ScheduleChaptersRequest(IReadOnlyList<ScheduleChaptersItem>? Items);
 
 public sealed record ProcessingJobListItem(
     Guid Id,

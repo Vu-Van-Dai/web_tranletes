@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddSingleton<StorageTaskProcessor>();
         services.AddSingleton<JanitorService>();
         services.AddSingleton<ViewFlushService>();
+        services.AddSingleton<ScheduledPublishService>();
 
         if (backgroundServices)
         {
@@ -111,6 +112,7 @@ public static class DependencyInjection
             services.AddHostedService(sp => sp.GetRequiredService<StorageTaskProcessor>());
             services.AddHostedService(sp => sp.GetRequiredService<JanitorService>());
             services.AddHostedService(sp => sp.GetRequiredService<ViewFlushService>());
+            services.AddHostedService(sp => sp.GetRequiredService<ScheduledPublishService>());
         }
 
         return services;

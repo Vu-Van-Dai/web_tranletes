@@ -53,6 +53,19 @@ public sealed class Chapter
     public int LatestPackageVersion { get; private set; }
     public int PageCount { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
+
+    /// <summary>
+    /// When set, the scheduler publishes the newest processed version at (or after) this time. If processing is
+    /// not finished by then, the chapter is published as soon as it is.
+    /// </summary>
+    public DateTimeOffset? ScheduledPublishAt { get; private set; }
+
+    /// <summary>House member who set the schedule (for the audit trail).</summary>
+    public Guid? ScheduledById { get; private set; }
+
+    /// <summary>Why the last scheduled publish was abandoned (shown to the house until rescheduled or published).</summary>
+    public string? ScheduleError { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public uint Version { get; private set; }
@@ -62,6 +75,30 @@ public sealed class Chapter
     public bool IsPublished => Status == ChapterStatus.Published;
 
     public bool CanDelete => Status is not (ChapterStatus.Published or ChapterStatus.Processing);
+
+    public const int ScheduleErrorMaxLength = 300;
+
+    public void SchedulePublish(DateTimeOffset publishAt, Guid? byUserId, DateTimeOffset now)
+    {
+        ScheduledPublishAt = publishAt;
+        ScheduledById = byUserId;
+        ScheduleError = null;
+        UpdatedAt = now;
+    }
+
+    public void CancelSchedule(DateTimeOffset now)
+    {
+        ScheduledPublishAt = null;
+        ScheduledById = null;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Drops a schedule that cannot be carried out, keeping the reason for the house to see.</summary>
+    public void AbandonSchedule(string reason, DateTimeOffset now)
+    {
+        CancelSchedule(now);
+        ScheduleError = reason.Length > ScheduleErrorMaxLength ? reason[..ScheduleErrorMaxLength] : reason;
+    }
 
     public void UpdateDetails(decimal chapterNumber, string? title, DateTimeOffset now)
     {
@@ -136,6 +173,9 @@ public sealed class Chapter
         PageCount = pageCount;
         Status = ChapterStatus.Published;
         PublishedAt ??= now;
+        ScheduledPublishAt = null;
+        ScheduledById = null;
+        ScheduleError = null;
         UpdatedAt = now;
     }
 
@@ -148,6 +188,8 @@ public sealed class Chapter
 
         Status = ChapterStatus.Unpublished;
         PublishedPackageId = null;
+        ScheduledPublishAt = null;
+        ScheduledById = null;
         UpdatedAt = now;
     }
 }

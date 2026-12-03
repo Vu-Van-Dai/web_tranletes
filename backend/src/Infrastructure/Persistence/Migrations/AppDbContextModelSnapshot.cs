@@ -218,6 +218,19 @@ namespace ComicPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("published_package_id");
 
+                    b.Property<string>("ScheduleError")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("schedule_error");
+
+                    b.Property<Guid?>("ScheduledById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scheduled_by_id");
+
+                    b.Property<DateTimeOffset?>("ScheduledPublishAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_publish_at");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -244,6 +257,10 @@ namespace ComicPlatform.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PublishedPackageId")
                         .HasDatabaseName("ix_chapters_published_package_id");
+
+                    b.HasIndex("ScheduledPublishAt")
+                        .HasDatabaseName("ix_chapters_scheduled_publish_at")
+                        .HasFilter("scheduled_publish_at IS NOT NULL");
 
                     b.HasIndex("ComicId", "ChapterNumber")
                         .IsUnique()
